@@ -1,0 +1,95 @@
+.mhs-report-page {
+  --navy: #0f294a;
+  --blue: #2563eb;
+  --teal: #0d9488;
+  --amber: #d97706;
+  --slate-bg: #f8fafc;
+  --line: #e2e8f0;
+}
+
+.mhs-report-header {
+  background: linear-gradient(120deg, #0f294a 0%, #1d4ed8 60%, #0284c7 100%);
+  color: #ffffff;
+  border-radius: 20px;
+  padding: 22px 26px;
+  box-shadow: 0 12px 26px rgba(15, 41, 74, 0.16);
+}
+
+.mhs-report-sub {
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.mhs-report-card {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.05);
+}
+
+.mhs-report-item {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--blue);
+  border-radius: 16px;
+  padding: 16px 18px;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.mhs-report-item:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.06);
+}
+
+.mhs-report-item.is-pending {
+  border-left-color: var(--amber);
+}
+
+.mhs-report-item.is-done {
+  border-left-color: var(--teal);
+}
+
+.mhs-handler-box {
+  background: var(--slate-bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-top: 12px;
+}
+
+.mhs-handler-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+}
+
+/* Pop-up Modal Overlay */
+.mhs-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 1050;
+}
+
+.mhs-modal-box {
+  background: #ffffff;
+  border-radius: 20px;
+  width: 100%;
+  max-width: 520px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+  overflow: hidden;
+}
+
+.mhs-auto-room-pill {
+  background: linear-gradient(135deg, #eff6ff 0%, #f0fdfa 100%);
+  border: 1px solid #bfdbfe;
+  border-left: 4px solid var(--blue);
+  border-radius: 14px;
+  padding: 12px 16px;
+}

@@ -1,0 +1,54 @@
+.ptg-fac-page {
+  --navy: #0f294a;
+  --blue: #2563eb;
+  --teal: #0d9488;
+  --amber: #d97706;
+  --rose: #e11d48;
+  --slate-bg: #f8fafc;
+  --line: #e2e8f0;
+}
+
+.ptg-fac-header {
+  background: linear-gradient(120deg, #0f294a 0%, #1d4ed8 60%, #0284c7 100%);
+  color: #ffffff;
+  border-radius: 20px;
+  padding: 24px 28px;
+  box-shadow: 0 12px 26px rgba(15, 41, 74, 0.16);
+}
+
+.ptg-fac-sub {
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.ptg-fac-card {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.05);
+}
+
+.ptg-fac-group-row {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--blue);
+  border-radius: 16px;
+  padding: 16px 18px;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.ptg-fac-group-row:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.06);
+}
+
+.ptg-fac-group-row.has-issue {
+  border-left-color: var(--rose);
+}
+
+.ptg-fac-room-drawer {
+  background: var(--slate-bg);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-top: 12px;
+}

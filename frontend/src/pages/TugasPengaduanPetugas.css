@@ -1,0 +1,65 @@
+.ptg-task-page {
+  --navy: #0f294a;
+  --blue: #2563eb;
+  --teal: #0d9488;
+  --amber: #d97706;
+  --slate-bg: #f8fafc;
+  --line: #e2e8f0;
+}
+
+.ptg-task-header {
+  background: linear-gradient(120deg, #0f294a 0%, #1d4ed8 60%, #0284c7 100%);
+  color: #ffffff;
+  border-radius: 20px;
+  padding: 24px 28px;
+  box-shadow: 0 12px 26px rgba(15, 41, 74, 0.16);
+}
+
+.ptg-task-sub {
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.ptg-task-card {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.05);
+}
+
+.ptg-task-item {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--blue);
+  border-radius: 16px;
+  padding: 16px 18px;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.ptg-task-item:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.06);
+}
+
+.ptg-task-item.is-waiting {
+  border-left-color: var(--amber);
+}
+
+.ptg-task-item.is-done {
+  border-left-color: var(--teal);
+}
+
+.ptg-task-meta-box {
+  background: var(--slate-bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 14px;
+  margin-top: 10px;
+}
+
+.ptg-task-meta-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+}

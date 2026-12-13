@@ -1,0 +1,82 @@
+.adm-dash-page {
+  --navy: #0f294a;
+  --blue: #2563eb;
+  --sky: #0284c7;
+  --teal: #0d9488;
+  --amber: #d97706;
+  --rose: #e11d48;
+  --bg-soft: #f8fafc;
+  --border: #e2e8f0;
+}
+
+.adm-dash-hero {
+  background: linear-gradient(120deg, #0f294a 0%, #1d4ed8 62%, #0284c7 100%);
+  color: #ffffff;
+  border-radius: 22px;
+  padding: 24px 28px;
+  box-shadow: 0 14px 30px rgba(15, 41, 74, 0.16);
+}
+
+.adm-dash-sub {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.adm-dash-datebox {
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 16px;
+  padding: 12px 16px;
+  text-align: right;
+  backdrop-filter: blur(4px);
+}
+
+.adm-dash-card {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+}
+
+.adm-stat-card {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--blue);
+  border-radius: 18px;
+  padding: 18px 20px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.04);
+  height: 100%;
+}
+
+.adm-stat-card.is-teal {
+  border-left-color: var(--teal);
+}
+
+.adm-stat-card.is-amber {
+  border-left-color: var(--amber);
+}
+
+.adm-stat-card.is-rose {
+  border-left-color: var(--rose);
+}
+
+.adm-log-item {
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--blue);
+  border-radius: 14px;
+  padding: 12px 16px;
+  transition: transform 0.16s ease, background-color 0.16s ease;
+}
+
+.adm-log-item:hover {
+  transform: translateX(3px);
+  background: #ffffff;
+}
+
+.adm-log-item.is-pay {
+  border-left-color: var(--teal);
+}
+
+.adm-log-item.is-warn {
+  border-left-color: var(--amber);
+}

@@ -1,0 +1,169 @@
+.asramaku-login-page {
+  min-height: 100vh;
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  background-color: var(--surface-bg, #f3f7fc);
+  overflow-x: hidden;
+}
+
+.asramaku-hero-side {
+  position: relative;
+  background-image: url("/asrama-bg.jpg");
+  background-size: cover;
+  background-position: center;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 48px 52px;
+  color: #ffffff;
+  overflow: hidden;
+}
+
+.asramaku-hero-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    160deg,
+    rgba(7, 25, 55, 0.78) 0%,
+    rgba(12, 45, 100, 0.62) 52%,
+    rgba(7, 25, 55, 0.82) 100%
+  );
+  z-index: 1;
+}
+
+.asramaku-hero-top,
+.asramaku-hero-bottom {
+  position: relative;
+  z-index: 2;
+  max-width: 560px;
+}
+
+.asramaku-badge-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  font-size: 0.82rem;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+}
+
+.asramaku-brand {
+  margin-top: 14px;
+  font-size: 1.9rem;
+  font-weight: 800;
+  letter-spacing: -0.4px;
+}
+
+.asramaku-hero-title {
+  font-size: clamp(2rem, 3.4vw, 3.1rem);
+  font-weight: 700;
+  line-height: 1.15;
+  margin-bottom: 14px;
+  letter-spacing: -0.5px;
+}
+
+.asramaku-hero-subtitle {
+  font-size: 1rem;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.9);
+  margin: 0;
+}
+
+.asramaku-form-side {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 36px 28px;
+  background:
+    radial-gradient(circle at top right, rgba(47, 128, 237, 0.14), transparent 55%),
+    radial-gradient(circle at bottom left, rgba(12, 45, 100, 0.08), transparent 50%),
+    var(--surface-bg, #f3f7fc);
+}
+
+.asramaku-popup-card {
+  width: 100%;
+  max-width: 430px;
+  background: #ffffff;
+  border: 1px solid rgba(29, 111, 232, 0.14);
+  border-radius: 24px;
+  padding: 34px 30px;
+  box-shadow:
+    0 24px 60px rgba(12, 45, 100, 0.14),
+    0 4px 16px rgba(15, 23, 42, 0.05);
+}
+
+.asramaku-role-chip {
+  display: inline-block;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--blue-700, #1557c0);
+  background-color: var(--blue-100, #e7f0fd);
+  padding: 5px 12px;
+  border-radius: 999px;
+}
+
+.asramaku-form-card .form-control {
+  padding: 11px 14px;
+  border-radius: 12px;
+  border-color: #d6e2f0;
+  font-size: 0.94rem;
+}
+
+.asramaku-form-card .form-control:focus {
+  border-color: var(--blue-600, #1d6fe8);
+  box-shadow: 0 0 0 3px rgba(29, 111, 232, 0.16);
+}
+
+.asramaku-submit-btn {
+  width: 100%;
+  padding: 12px 18px;
+  border: none;
+  border-radius: 12px;
+  font-weight: 600;
+  font-size: 0.96rem;
+  color: #ffffff;
+  background: linear-gradient(135deg, var(--blue-700, #1557c0) 0%, var(--blue-500, #2f80ed) 100%);
+  box-shadow: 0 10px 22px rgba(21, 87, 192, 0.28);
+  cursor: pointer;
+}
+
+.asramaku-register-footer {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #e6eef8;
+  text-align: center;
+  font-size: 0.88rem;
+  color: var(--text-muted, #526077);
+}
+
+.asramaku-register-link {
+  color: var(--blue-700, #1557c0);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.asramaku-register-link:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 960px) {
+  .asramaku-login-page {
+    grid-template-columns: 1fr;
+  }
+
+  .asramaku-hero-side {
+    min-height: 290px;
+    padding: 28px 24px;
+    gap: 24px;
+  }
+
+  .asramaku-form-side {
+    padding: 28px 18px 44px;
+  }
+}

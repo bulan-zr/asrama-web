@@ -1,0 +1,90 @@
+.mhs-pay-page {
+  --navy: #0f294a;
+  --blue: #2563eb;
+  --teal: #0d9488;
+  --amber: #d97706;
+  --slate-bg: #f8fafc;
+  --line: #e2e8f0;
+}
+
+.mhs-pay-header {
+  background: linear-gradient(120deg, #0f294a 0%, #1d4ed8 62%, #0284c7 100%);
+  color: #ffffff;
+  border-radius: 20px;
+  padding: 24px 28px;
+  box-shadow: 0 12px 26px rgba(15, 41, 74, 0.16);
+}
+
+.mhs-pay-sub {
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.mhs-pay-card {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.05);
+}
+
+.mhs-countdown-box {
+  background: linear-gradient(135deg, #eff6ff 0%, #f0fdfa 100%);
+  border: 1px solid #bfdbfe;
+  border-left: 5px solid var(--blue);
+  border-radius: 16px;
+  padding: 18px 20px;
+}
+
+.mhs-countdown-box.is-urgent {
+  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+  border-color: #fde68a;
+  border-left-color: var(--amber);
+}
+
+.mhs-countdown-box.is-locked {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  border-left-color: #64748b;
+}
+
+.mhs-pay-stat {
+  background: var(--slate-bg);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px 16px;
+  height: 100%;
+}
+
+.mhs-pay-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
+  margin-bottom: 4px;
+}
+
+.mhs-pay-val {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.mhs-pay-table thead th {
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 14px;
+}
+
+.mhs-pay-table tbody td {
+  padding: 14px;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+
+.mhs-pay-table tbody tr:hover {
+  background: #f8fafc;
+}

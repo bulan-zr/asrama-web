@@ -1,0 +1,98 @@
+.ptg-dash-page {
+  --navy: #0f294a;
+  --blue: #2563eb;
+  --teal: #0d9488;
+  --amber: #d97706;
+  --rose: #e11d48;
+  --slate-bg: #f8fafc;
+  --line: #e2e8f0;
+}
+
+.ptg-dash-header {
+  background: linear-gradient(120deg, #0f294a 0%, #1d4ed8 60%, #0284c7 100%);
+  color: #ffffff;
+  border-radius: 20px;
+  padding: 24px 28px;
+  box-shadow: 0 12px 26px rgba(15, 41, 74, 0.16);
+}
+
+.ptg-dash-sub {
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.ptg-dash-card {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.05);
+}
+
+.ptg-kpi-card {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--blue);
+  border-radius: 16px;
+  padding: 18px 20px;
+  height: 100%;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.ptg-kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 22px rgba(15, 23, 42, 0.06);
+}
+
+.ptg-kpi-card.is-amber {
+  border-top-color: var(--amber);
+}
+
+.ptg-kpi-card.is-teal {
+  border-top-color: var(--teal);
+}
+
+.ptg-kpi-card.is-rose {
+  border-top-color: var(--rose);
+}
+
+.ptg-kpi-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
+  margin-bottom: 6px;
+}
+
+.ptg-kpi-number {
+  font-size: 1.85rem;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.1;
+}
+
+.ptg-profile-strip {
+  background: var(--slate-bg);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 16px 20px;
+}
+
+.ptg-table thead th {
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 14px;
+}
+
+.ptg-table tbody td {
+  padding: 13px 14px;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+
+.ptg-table tbody tr:hover {
+  background: #f8fafc;
+}

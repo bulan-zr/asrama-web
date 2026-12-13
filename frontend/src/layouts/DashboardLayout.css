@@ -1,0 +1,122 @@
+.asramaku-shell {
+  min-height: 100vh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--surface-bg, #f3f7fc);
+}
+
+/* Header polos seragam untuk semua role */
+.asramaku-topbar {
+  height: 64px;
+  width: 100%;
+  background-color: #ffffff;
+  border-bottom: 1px solid #dce6f2;
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+.asramaku-topbar-brand {
+  font-weight: 800;
+  font-size: 1.2rem;
+  color: var(--blue-900, #0c2d64);
+  letter-spacing: -0.3px;
+}
+
+.asramaku-logout-btn {
+  background-color: #dc2626;
+  color: #ffffff;
+  border: none;
+  border-radius: 10px;
+  padding: 8px 16px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s ease, transform 0.15s ease;
+}
+
+.asramaku-logout-btn:hover {
+  background-color: #b91c1c;
+}
+
+.asramaku-logout-btn:active {
+  transform: scale(0.97);
+}
+
+/* Area bawah header: Sidebar + Konten */
+.asramaku-body {
+  flex: 1;
+  display: flex;
+  width: 100%;
+}
+
+.asramaku-sidebar {
+  width: 250px;
+  min-width: 250px;
+  background: linear-gradient(180deg, #0c2d64 0%, #071937 100%);
+  color: #ffffff;
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.asramaku-sidebar-role {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: #93c5fd;
+  font-weight: 700;
+  padding: 0 12px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  margin-bottom: 8px;
+}
+
+.asramaku-nav-link {
+  display: block;
+  padding: 10px 14px;
+  border-radius: 10px;
+  color: rgba(255, 255, 255, 0.85);
+  text-decoration: none;
+  font-size: 0.92rem;
+  font-weight: 500;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.asramaku-nav-link:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.asramaku-nav-link.active {
+  background-color: #1d6fe8;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.asramaku-main-content {
+  flex: 1;
+  padding: 28px;
+  overflow-x: hidden;
+}
+
+@media (max-width: 860px) {
+  .asramaku-body {
+    flex-direction: column;
+  }
+
+  .asramaku-sidebar {
+    width: 100%;
+    min-width: 100%;
+    padding: 16px;
+  }
+
+  .asramaku-main-content {
+    padding: 20px 16px;
+  }
+}
