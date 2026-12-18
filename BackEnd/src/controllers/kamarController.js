@@ -100,7 +100,7 @@ const getDetailKamarByGedung = (req, res) => {
             const enrichedPenghuni = {
               ...p,
               semester,
-              melebihi_batas_semester: semester !== null && semester >= 4
+              melebihi_batas_semester: semester !== null && semester >= 5
             };
 
             if (!penghuniByKamar[p.id_kamar]) penghuniByKamar[p.id_kamar] = [];

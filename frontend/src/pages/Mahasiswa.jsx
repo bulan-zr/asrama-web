@@ -1,144 +1,113 @@
-import { useEffect, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useEffect, useMemo, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import "./Mahasiswa.css";
 
 const MAHASISWA_API = "http://localhost:3000/api/mahasiswa";
+const PEMESANAN_API = "http://localhost:3000/api/pemesanan";
+const KAMAR_API = "http://localhost:3000/api/kamar";
+const GEDUNG_API = "http://localhost:3000/api/gedung";
+
+const PAGE_SIZE = 6;
 
 function Mahasiswa() {
-  const token = localStorage.getItem("token");
+  const getToken = () =>
+    sessionStorage.getItem("token") || localStorage.getItem("token") || "";
+
+  const currentUser = useMemo(() => {
+    try {
+      const raw =
+        sessionStorage.getItem("user") || localStorage.getItem("user") || "{}";
+      return JSON.parse(raw);
+    } catch {
+      return {};
+    }
+  }, []);
 
   const [mahasiswaList, setMahasiswaList] = useState([]);
-  const [activeTab, setActiveTab] = useState("ALL"); // "ALL" | "AKTIF" | "NONAKTIF"
-  const [searchQuery, setSearchQuery] = useState("");
-  const [filterSemester, setFilterSemester] = useState("ALL"); // "ALL" | "UNDER_4" | "SEM4_PLUS"
+  const [pemesananList, setPemesananList] = useState([]);
+  const [kamarList, setKamarList] = useState([]);
+  const [gedungList, setGedungList] = useState([]);
 
-  const [selectedMahasiswa, setSelectedMahasiswa] = useState(null);
+  // Tab: ALL | AKTIF | L | P
+  const [activeTab, setActiveTab] = useState("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [semesterFilter, setSemesterFilter] = useState("ALL");
+  const [page, setPage] = useState(1);
+
+  const [detailMhs, setDetailMhs] = useState(null);
+  const [showRoomInModal, setShowRoomInModal] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [updatingNim, setUpdatingNim] = useState(null);
   const [alertMsg, setAlertMsg] = useState(null);
 
   const authHeaders = {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${token}`,
+    ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}),
   };
 
-  const resolveTahunMasuk = (m) => {
-    const candidates = [
-      m.tahun_masuk,
-      m.tahunMasuk,
-      m.tahun_angkatan,
-      m.tahunAngkatan,
-      m.angkatan,
-    ];
-
-    for (const val of candidates) {
-      if (val === null || val === undefined) continue;
-      const str = String(val).trim();
-      if (!str || str.startsWith("0000")) continue;
-
-      if (/^\d{4}$/.test(str)) {
-        const thn = Number(str);
-        if (thn >= 1900 && thn <= 2100) return thn;
-      }
-
-      const matchYear = str.match(/^(\d{4})[-/]/);
-      if (matchYear) {
-        const thn = Number(matchYear[1]);
-        if (thn >= 1900 && thn <= 2100) return thn;
-      }
-
-      const parsedDate = new Date(str);
-      if (!Number.isNaN(parsedDate.getTime())) {
-        const thn = parsedDate.getFullYear();
-        if (thn >= 1900 && thn <= 2100) return thn;
-      }
-    }
-
-    return null;
-  };
-
-  // Hitungan 1 semester = 6 bulan
-  const hitungSemester = (tahunMasuk, rawTanggalMasuk) => {
-    const now = new Date();
-    const currentYear = now.getFullYear();
-    const currentMonth = now.getMonth() + 1;
-
-    if (rawTanggalMasuk) {
-      const str = String(rawTanggalMasuk).trim();
-      if (!str.startsWith("0000")) {
-        const d = new Date(str);
-        if (!Number.isNaN(d.getTime())) {
-          const bulanMasuk = d.getFullYear() * 12 + (d.getMonth() + 1);
-          const bulanSekarang = currentYear * 12 + currentMonth;
-          const selisihBulan = Math.max(1, bulanSekarang - bulanMasuk + 1);
-          return Math.ceil(selisihBulan / 6);
-        }
-      }
-    }
-
-    const thn = Number(tahunMasuk);
+  const hitungSemester = (rawTahun) => {
+    if (!rawTahun) return null;
+    const match = String(rawTahun).trim().match(/^(\d{4})/);
+    const thn = match ? Number(match[1]) : new Date(rawTahun).getFullYear();
     if (!thn || Number.isNaN(thn)) return null;
 
-    const selisihBulan = (currentYear - thn) * 12 + currentMonth;
-    if (selisihBulan <= 0) return 1;
-    return Math.ceil(selisihBulan / 6);
+    const now = new Date();
+    const selisihBulan = (now.getFullYear() - thn) * 12 + (now.getMonth() + 1);
+    return Math.max(1, Math.ceil(selisihBulan / 6));
   };
 
-  const enrichMahasiswa = (m) => {
-    const rawTahunMasuk =
-      m.tahun_masuk ??
-      m.tahunMasuk ??
-      m.tahun_angkatan ??
-      m.tahunAngkatan ??
-      m.angkatan ??
-      null;
-    const tahunMasuk = resolveTahunMasuk(m);
-    const semester = hitungSemester(tahunMasuk, rawTahunMasuk);
-    const melebihiBatasSemester = semester !== null && semester >= 4;
-
-    const rawStatus = String(
-      m.status_penghuni || m.status || "AKTIF"
-    ).toUpperCase();
-    const isNonaktifDb =
-      rawStatus === "NONAKTIF" || rawStatus === "KELUAR" || rawStatus === "TIDAK AKTIF";
-
-    // Dianggap nonaktif jika status DB nonaktif/keluar ATAU semester >= 4
-    const isNonaktifEfektif = isNonaktifDb || melebihiBatasSemester;
-
-    let labelStatus = "AKTIF";
-    if (isNonaktifDb) {
-      labelStatus = rawStatus === "KELUAR" ? "KELUAR" : "NONAKTIF";
-    } else if (melebihiBatasSemester) {
-      labelStatus = "NONAKTIF (SEM 4+)";
-    }
-
-    return {
-      ...m,
-      tahun_masuk: tahunMasuk,
-      semester,
-      melebihi_batas_semester: melebihiBatasSemester,
-      is_nonaktif: isNonaktifEfektif,
-      label_status: labelStatus,
-    };
+  const extractYear = (rawTahun) => {
+    if (!rawTahun) return "-";
+    const m = String(rawTahun).trim().match(/^(\d{4})/);
+    if (m) return m[1];
+    const d = new Date(rawTahun);
+    return Number.isNaN(d.getTime()) ? "-" : String(d.getFullYear());
   };
 
-  const fetchMahasiswa = async () => {
+  const isAktifStatus = (m) =>
+    String(m.status_penghuni || "AKTIF").toUpperCase() === "AKTIF";
+
+  const normalizeGender = (m) => {
+    const raw = String(m.jenis_kelamin || "").trim().toUpperCase();
+    if (raw === "P" || raw.startsWith("PEREMPUAN") || raw === "PUTRI") return "P";
+    return "L";
+  };
+
+  const fetchAll = async () => {
     setLoading(true);
     setAlertMsg(null);
-    try {
-      const res = await fetch(MAHASISWA_API, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.message || data.error || "Gagal memuat mahasiswa");
-      }
+    const headers = getToken() ? { Authorization: `Bearer ${getToken()}` } : {};
 
-      const rows = Array.isArray(data) ? data : data.data || [];
-      setMahasiswaList(rows.map(enrichMahasiswa));
+    try {
+      const [resM, resP, resK, resG] = await Promise.all([
+        fetch(MAHASISWA_API, { headers }),
+        fetch(PEMESANAN_API, { headers }).catch(() => null),
+        fetch(KAMAR_API, { headers }).catch(() => null),
+        fetch(GEDUNG_API, { headers }).catch(() => null),
+      ]);
+
+      if (!resM.ok) throw new Error("Gagal memuat data mahasiswa");
+
+      const dM = await resM.json();
+      setMahasiswaList(Array.isArray(dM) ? dM : dM.data || []);
+
+      if (resP?.ok) {
+        const dP = await resP.json();
+        setPemesananList(Array.isArray(dP) ? dP : dP.data || []);
+      }
+      if (resK?.ok) {
+        const dK = await resK.json();
+        setKamarList(Array.isArray(dK) ? dK : dK.data || []);
+      }
+      if (resG?.ok) {
+        const dG = await resG.json();
+        setGedungList(Array.isArray(dG) ? dG : dG.data || []);
+      }
     } catch (err) {
       setAlertMsg({
         type: "danger",
-        text: err.message || "Tidak dapat terhubung ke server",
+        text: err.message || "Terjadi kesalahan saat memuat mahasiswa",
       });
     } finally {
       setLoading(false);
@@ -146,392 +115,567 @@ function Mahasiswa() {
   };
 
   useEffect(() => {
-    fetchMahasiswa();
+    fetchAll();
   }, []);
 
-  // Nonaktifkan mahasiswa (pakai DELETE /api/mahasiswa/:nim lalu fallback PUT jika perlu)
-  const handleNonaktifkan = async (mhs) => {
+  const stats = useMemo(() => {
+    const semua = mahasiswaList.length;
+    const aktif = mahasiswaList.filter((m) => isAktifStatus(m)).length;
+    const laki = mahasiswaList.filter((m) => normalizeGender(m) === "L").length;
+    const perempuan = mahasiswaList.filter((m) => normalizeGender(m) === "P").length;
+    return { semua, aktif, laki, perempuan };
+  }, [mahasiswaList]);
+
+  const getRoomInfoByNim = (nim) => {
+    const orders = pemesananList.filter((p) => String(p.nim) === String(nim));
+    if (!orders.length) return null;
+
+    const activeOrder =
+      orders.find((p) =>
+        ["AKTIF", "TERJADWAL"].includes(
+          String(p.status_pemesanan || "").toUpperCase()
+        )
+      ) || orders[0];
+
+    const kamar = kamarList.find(
+      (k) => String(k.id_kamar ?? k.id) === String(activeOrder.id_kamar)
+    );
+    const gedung = kamar
+      ? gedungList.find(
+          (g) => String(g.id_gedung ?? g.id) === String(kamar.id_gedung)
+        )
+      : null;
+
+    return { order: activeOrder, kamar, gedung };
+  };
+
+  const handleNonaktifkan = async (m) => {
     if (
       !window.confirm(
-        `Nonaktifkan ${mhs.nama} (${mhs.nim})? Statusnya akan masuk ke tab Nonaktif.`
+        `Nonaktifkan mahasiswa ${m.nama} (${m.nim}) dan kosongkan kamar terkait?`
       )
     ) {
       return;
     }
 
-    setUpdatingNim(mhs.nim);
+    setUpdatingNim(m.nim);
     setAlertMsg(null);
-
     try {
-      let res = await fetch(`${MAHASISWA_API}/${mhs.nim}`, {
-        method: "DELETE",
+      const res = await fetch(`${MAHASISWA_API}/${m.nim}`, {
+        method: "PUT",
         headers: authHeaders,
+        body: JSON.stringify({
+          ...m,
+          status_penghuni: "KELUAR",
+        }),
       });
-
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        res = await fetch(`${MAHASISWA_API}/${mhs.nim}`, {
-          method: "PUT",
-          headers: authHeaders,
-          body: JSON.stringify({
-            ...mhs,
-            status_penghuni: "NONAKTIF",
-          }),
-        });
+        throw new Error(
+          data.message || data.error || "Gagal menonaktifkan mahasiswa"
+        );
       }
 
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.message || data.error || "Gagal menonaktifkan mahasiswa");
+      const relatedOrders = pemesananList.filter(
+        (p) =>
+          String(p.nim) === String(m.nim) &&
+          ["AKTIF", "TERJADWAL"].includes(
+            String(p.status_pemesanan || "").toUpperCase()
+          )
+      );
+
+      for (const ord of relatedOrders) {
+        const kamar = kamarList.find(
+          (k) => String(k.id_kamar ?? k.id) === String(ord.id_kamar)
+        );
+        if (kamar) {
+          await fetch(`${KAMAR_API}/${kamar.id_kamar ?? kamar.id}`, {
+            method: "PUT",
+            headers: authHeaders,
+            body: JSON.stringify({
+              ...kamar,
+              status_kamar: "KOSONG",
+            }),
+          }).catch(() => null);
+        }
       }
 
       setAlertMsg({
         type: "success",
-        text: `${mhs.nama} berhasil dinonaktifkan.`,
+        text: `${m.nama} dinonaktifkan dan status kamar terkait dikembalikan ke KOSONG.`,
       });
-
-      if (selectedMahasiswa?.nim === mhs.nim) {
-        setSelectedMahasiswa(null);
-      }
-
-      await fetchMahasiswa();
+      await fetchAll();
     } catch (err) {
       setAlertMsg({
         type: "danger",
-        text: err.message || "Terjadi kesalahan saat menonaktifkan",
+        text: err.message || "Terjadi kesalahan saat menonaktifkan mahasiswa",
       });
     } finally {
       setUpdatingNim(null);
     }
   };
 
-  const countAll = mahasiswaList.length;
-  const countAktif = mahasiswaList.filter((m) => !m.is_nonaktif).length;
-  const countNonaktif = mahasiswaList.filter((m) => m.is_nonaktif).length;
-
-  const filteredMahasiswa = mahasiswaList.filter((m) => {
+  const filteredList = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const cocokCari =
-      !q ||
-      String(m.nama || "").toLowerCase().includes(q) ||
-      String(m.nim || "").toLowerCase().includes(q);
+    return mahasiswaList.filter((m) => {
+      if (activeTab === "AKTIF" && !isAktifStatus(m)) return false;
+      if (activeTab === "L" && normalizeGender(m) !== "L") return false;
+      if (activeTab === "P" && normalizeGender(m) !== "P") return false;
 
-    const cocokTab =
-      activeTab === "ALL" ||
-      (activeTab === "AKTIF" && !m.is_nonaktif) ||
-      (activeTab === "NONAKTIF" && m.is_nonaktif);
+      const sem = hitungSemester(m.tahun_masuk);
+      if (semesterFilter !== "ALL" && String(sem) !== String(semesterFilter)) {
+        return false;
+      }
 
-    const cocokSemester =
-      filterSemester === "ALL" ||
-      (filterSemester === "SEM4_PLUS" && m.melebihi_batas_semester) ||
-      (filterSemester === "UNDER_4" && !m.melebihi_batas_semester);
+      if (!q) return true;
+      const nim = String(m.nim || "").toLowerCase();
+      const nama = String(m.nama || "").toLowerCase();
+      const semText = sem ? `semester ${sem}` : "";
+      return nim.includes(q) || nama.includes(q) || semText.includes(q);
+    });
+  }, [mahasiswaList, activeTab, semesterFilter, searchQuery]);
 
-    return cocokCari && cocokTab && cocokSemester;
-  });
+  const totalPages = Math.max(1, Math.ceil(filteredList.length / PAGE_SIZE));
+  const curPage = Math.min(page, totalPages);
+  const visibleRows = filteredList.slice(
+    (curPage - 1) * PAGE_SIZE,
+    curPage * PAGE_SIZE
+  );
 
-  const formatTanggal = (val) => {
-    if (!val) return "-";
-    return String(val).slice(0, 10);
+  const renderPagination = () => {
+    if (totalPages <= 1) return null;
+    const items = [];
+    if (totalPages <= 7) {
+      for (let i = 1; i <= totalPages; i += 1) items.push(i);
+    } else if (curPage <= 3) {
+      items.push(1, 2, 3, "...", totalPages);
+    } else if (curPage >= totalPages - 2) {
+      items.push(1, "...", totalPages - 2, totalPages - 1, totalPages);
+    } else {
+      items.push(1, "...", curPage - 1, curPage, curPage + 1, "...", totalPages);
+    }
+
+    return (
+      <div className="mhs-pagination-wrap">
+        <div className="mhs-pagination">
+          <button
+            type="button"
+            className="mhs-page-btn"
+            disabled={curPage <= 1}
+            onClick={() => setPage(1)}
+          >
+            «
+          </button>
+          <button
+            type="button"
+            className="mhs-page-btn"
+            disabled={curPage <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            ‹
+          </button>
+          {items.map((it, i) =>
+            it === "..." ? (
+              <span key={`d-${i}`} className="mhs-page-dots">
+                …
+              </span>
+            ) : (
+              <button
+                key={it}
+                type="button"
+                className={`mhs-page-btn ${curPage === it ? "is-active" : ""}`}
+                onClick={() => setPage(it)}
+              >
+                {it}
+              </button>
+            )
+          )}
+          <button
+            type="button"
+            className="mhs-page-btn"
+            disabled={curPage >= totalPages}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+          >
+            ›
+          </button>
+          <button
+            type="button"
+            className="mhs-page-btn"
+            disabled={curPage >= totalPages}
+            onClick={() => setPage(totalPages)}
+          >
+            »
+          </button>
+        </div>
+      </div>
+    );
   };
 
   return (
     <motion.div
+      className="mhs-page"
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25 }}
     >
-      <div className="mb-4">
-        <h3 className="fw-bold mb-1">Data Mahasiswa</h3>
-        <p className="text-muted small mb-0">
-          Kelola mahasiswa per tab (Semua, Aktif, Nonaktif), nonaktifkan
-          mahasiswa keluar, dan pantau batas semester 4 ke atas.
-        </p>
+      {/* Hero Biru Rata Kiri */}
+      <div className="mhs-hero mb-4">
+        <div className="d-flex flex-wrap justify-content-between align-items-center gap-3">
+          <div>
+            <div className="mhs-hero-admin">
+              Admin : {currentUser?.nama || "ADMIN"}
+            </div>
+            <h3 className="fw-bold mb-1">Data Mahasiswa</h3>
+            <p className="mhs-hero-sub small mb-0">
+              Data mahasiswa aktif, pembagian laki-laki &amp; perempuan, dan
+              batas semester 1–4.
+            </p>
+          </div>
+
+          <div className="d-flex flex-wrap gap-2">
+            <div className="mhs-stat-pill">
+              <div className="small opacity-75">Semua</div>
+              <div className="fs-5 fw-bold">{stats.semua}</div>
+            </div>
+            <div className="mhs-stat-pill">
+              <div className="small opacity-75">Aktif</div>
+              <div className="fs-5 fw-bold">{stats.aktif}</div>
+            </div>
+            <div className="mhs-stat-pill">
+              <div className="small opacity-75">Laki-laki</div>
+              <div className="fs-5 fw-bold">{stats.laki}</div>
+            </div>
+            <div className="mhs-stat-pill">
+              <div className="small opacity-75">Perempuan</div>
+              <div className="fs-5 fw-bold">{stats.perempuan}</div>
+            </div>
+          </div>
+        </div>
       </div>
 
       {alertMsg && (
-        <div className={`alert alert-${alertMsg.type} py-2 small mb-4`}>
+        <div className={`alert alert-${alertMsg.type} rounded-4 small mb-4`}>
           {alertMsg.text}
         </div>
       )}
 
-      {/* TAB SEMUA / AKTIF / NONAKTIF */}
-      <div className="d-flex flex-wrap gap-2 mb-3">
-        <button
-          type="button"
-          className={`btn ${
-            activeTab === "ALL" ? "btn-primary" : "btn-outline-primary bg-white"
-          }`}
-          onClick={() => setActiveTab("ALL")}
-        >
-          Semua <span className="badge bg-light text-dark ms-1">{countAll}</span>
-        </button>
+      <div className="mhs-card p-4">
+        {/* Tabs: Semua | Aktif | Laki-laki | Perempuan */}
+        <div className="d-flex flex-wrap gap-2 mb-3">
+          <button
+            type="button"
+            className={`mhs-tab-btn ${activeTab === "ALL" ? "is-active" : ""}`}
+            onClick={() => {
+              setActiveTab("ALL");
+              setPage(1);
+            }}
+          >
+            Semua <span className="badge bg-light text-dark">{stats.semua}</span>
+          </button>
+          <button
+            type="button"
+            className={`mhs-tab-btn ${activeTab === "AKTIF" ? "is-active" : ""}`}
+            onClick={() => {
+              setActiveTab("AKTIF");
+              setPage(1);
+            }}
+          >
+            Aktif <span className="badge bg-light text-dark">{stats.aktif}</span>
+          </button>
+          <button
+            type="button"
+            className={`mhs-tab-btn ${activeTab === "L" ? "is-active" : ""}`}
+            onClick={() => {
+              setActiveTab("L");
+              setPage(1);
+            }}
+          >
+            Laki-laki <span className="badge bg-light text-dark">{stats.laki}</span>
+          </button>
+          <button
+            type="button"
+            className={`mhs-tab-btn ${activeTab === "P" ? "is-active" : ""}`}
+            onClick={() => {
+              setActiveTab("P");
+              setPage(1);
+            }}
+          >
+            Perempuan{" "}
+            <span className="badge bg-light text-dark">{stats.perempuan}</span>
+          </button>
+        </div>
 
-        <button
-          type="button"
-          className={`btn ${
-            activeTab === "AKTIF"
-              ? "btn-primary"
-              : "btn-outline-primary bg-white"
-          }`}
-          onClick={() => setActiveTab("AKTIF")}
-        >
-          Aktif <span className="badge bg-light text-dark ms-1">{countAktif}</span>
-        </button>
-
-        <button
-          type="button"
-          className={`btn ${
-            activeTab === "NONAKTIF"
-              ? "btn-primary"
-              : "btn-outline-primary bg-white"
-          }`}
-          onClick={() => setActiveTab("NONAKTIF")}
-        >
-          Nonaktif{" "}
-          <span className="badge bg-light text-dark ms-1">{countNonaktif}</span>
-        </button>
-      </div>
-
-      {/* Filter Cari & Semester */}
-      <div className="card border-0 shadow-sm rounded-4 p-3 mb-4">
-        <div className="row g-2 align-items-center">
-          <div className="col-md-7">
+        {/* Search Ketik + Dropdown Semester 1-4 */}
+        <div className="row g-2 mb-4">
+          <div className="col-md-8">
             <input
               type="text"
-              className="form-control"
-              placeholder="Cari nama atau NIM mahasiswa..."
+              className="form-control mhs-input"
+              placeholder="Cari NIM, nama, atau semester..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
             />
           </div>
-
-          <div className="col-md-5">
+          <div className="col-md-4">
             <select
-              className="form-select"
-              value={filterSemester}
-              onChange={(e) => setFilterSemester(e.target.value)}
+              className="form-select mhs-input"
+              value={semesterFilter}
+              onChange={(e) => {
+                setSemesterFilter(e.target.value);
+                setPage(1);
+              }}
             >
               <option value="ALL">Semua Semester</option>
-              <option value="UNDER_4">Semester 1 - 3</option>
-              <option value="SEM4_PLUS">Semester 4 ke Atas (Batas Asrama)</option>
+              <option value="1">Semester 1</option>
+              <option value="2">Semester 2</option>
+              <option value="3">Semester 3</option>
+              <option value="4">Semester 4</option>
             </select>
           </div>
         </div>
-      </div>
 
-      {/* Tabel Mahasiswa */}
-      <div className="card border-0 shadow-sm rounded-4 p-4">
+        {/* Tabel: NIM | Nama | Semester | Status | Aksi */}
         {loading ? (
-          <div className="text-muted small">Memuat data mahasiswa...</div>
-        ) : filteredMahasiswa.length === 0 ? (
-          <div className="text-muted small">
-            Tidak ada data mahasiswa pada tab/filter ini.
+          <div className="text-muted small py-3">Memuat data mahasiswa...</div>
+        ) : visibleRows.length === 0 ? (
+          <div className="text-center text-muted small py-4">
+            Tidak ada mahasiswa yang sesuai.
           </div>
         ) : (
-          <div className="table-responsive">
-            <table className="table table-hover align-middle mb-0">
-              <thead className="table-light">
-                <tr>
-                  <th>Nama</th>
-                  <th>Semester</th>
-                  <th>Status</th>
-                  <th className="text-end">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredMahasiswa.map((m) => (
-                  <tr key={m.nim}>
-                    <td>
-                      <div className="fw-semibold">{m.nama}</div>
-                      <div className="text-muted small">{m.nim}</div>
-                    </td>
-                    <td>
-                      <span
-                        className={`badge ${
-                          m.melebihi_batas_semester
-                            ? "bg-danger"
-                            : "bg-primary-subtle text-primary"
-                        }`}
-                      >
-                        {m.semester ? `Semester ${m.semester}` : "Belum terisi"}
-                      </span>
-                    </td>
-                    <td>
-                      <span
-                        className={`badge ${
-                          m.is_nonaktif
-                            ? "bg-danger-subtle text-danger"
-                            : "bg-success-subtle text-success"
-                        }`}
-                      >
-                        {m.label_status}
-                      </span>
-                    </td>
-                    <td className="text-end">
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline-primary me-2"
-                        onClick={() => setSelectedMahasiswa(m)}
-                      >
-                        Detail
-                      </button>
-
-                      {!m.is_nonaktif && (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline-danger"
-                          disabled={updatingNim === m.nim}
-                          onClick={() => handleNonaktifkan(m)}
-                        >
-                          {updatingNim === m.nim ? "..." : "Nonaktifkan"}
-                        </button>
-                      )}
-                    </td>
+          <>
+            <div className="table-responsive">
+              <table className="table mhs-table align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th>NIM</th>
+                    <th>Nama</th>
+                    <th>Semester</th>
+                    <th>Status</th>
+                    <th className="text-center">Aksi</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {visibleRows.map((m) => {
+                    const aktif = isAktifStatus(m);
+                    const sem = hitungSemester(m.tahun_masuk);
+                    return (
+                      <tr key={m.nim}>
+                        <td>{m.nim}</td>
+                        <td className="mhs-name-text">{m.nama}</td>
+                        <td>
+                          <span className="badge bg-primary-subtle text-primary rounded-pill px-3 py-1">
+                            {sem ? `Semester ${sem}` : "-"}
+                          </span>
+                        </td>
+                        <td>
+                          <span
+                            className={`badge rounded-pill px-3 py-1 ${
+                              aktif
+                                ? "bg-success-subtle text-success"
+                                : "bg-secondary-subtle text-secondary"
+                            }`}
+                          >
+                            {aktif ? "AKTIF" : "NONAKTIF"}
+                          </span>
+                        </td>
+                        <td className="text-center">
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-primary rounded-3 px-3 me-2"
+                            onClick={() => {
+                              setShowRoomInModal(false);
+                              setDetailMhs({
+                                mhs: m,
+                                roomInfo: getRoomInfoByNim(m.nim),
+                              });
+                            }}
+                          >
+                            Detail
+                          </button>
+                          {aktif && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-danger rounded-3 px-3"
+                              disabled={updatingNim === m.nim}
+                              onClick={() => handleNonaktifkan(m)}
+                            >
+                              {updatingNim === m.nim ? "..." : "Nonaktifkan"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {renderPagination()}
+          </>
         )}
       </div>
 
-      {/* POP-UP DETAIL MAHASISWA */}
+      {/* Modal Detail Mahasiswa (Scrollable di .mhs-modal-body) */}
       <AnimatePresence>
-        {selectedMahasiswa && (
+        {detailMhs && (
           <motion.div
-            className="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center p-3"
-            style={{ backgroundColor: "rgba(7, 25, 55, 0.55)", zIndex: 1050 }}
+            className="mhs-backdrop"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={() => setSelectedMahasiswa(null)}
+            onClick={() => setDetailMhs(null)}
           >
             <motion.div
-              className="bg-white rounded-4 shadow-lg p-4 w-100"
-              style={{ maxWidth: "520px", maxHeight: "90vh", overflowY: "auto" }}
-              initial={{ opacity: 0, scale: 0.92, y: 14 }}
+              className="mhs-modal"
+              initial={{ opacity: 0, scale: 0.95, y: 14 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.92, y: 12 }}
+              exit={{ opacity: 0, scale: 0.95, y: 14 }}
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="d-flex justify-content-between align-items-start gap-2 mb-3">
+              <div className="mhs-modal-head">
                 <div>
-                  <h5 className="fw-bold mb-1">{selectedMahasiswa.nama}</h5>
-                  <div className="text-muted small">
-                    NIM: {selectedMahasiswa.nim}
-                  </div>
+                  <h6 className="fw-semibold mb-0">{detailMhs.mhs.nama}</h6>
+                  <div className="small opacity-85">NIM: {detailMhs.mhs.nim}</div>
                 </div>
-                <span
-                  className={`badge ${
-                    selectedMahasiswa.is_nonaktif
-                      ? "bg-danger-subtle text-danger"
-                      : "bg-success-subtle text-success"
-                  }`}
-                >
-                  {selectedMahasiswa.label_status}
-                </span>
-              </div>
-
-              {selectedMahasiswa.melebihi_batas_semester && (
-                <div className="alert alert-danger py-2 px-3 small mb-3">
-                  Mahasiswa ini sudah di{" "}
-                  <strong>Semester {selectedMahasiswa.semester}</strong>{" "}
-                  (semester 4 ke atas tidak boleh lagi di asrama).
-                </div>
-              )}
-
-              <div className="row g-2 mb-3 small">
-                <div className="col-6">
-                  <div className="border rounded-3 p-2 bg-light">
-                    <div className="text-muted">Tahun Masuk</div>
-                    <div className="fw-bold text-dark">
-                      {selectedMahasiswa.tahun_masuk ?? "Belum terisi"}
-                    </div>
-                  </div>
-                </div>
-                <div className="col-6">
-                  <div className="border rounded-3 p-2 bg-light">
-                    <div className="text-muted">Semester</div>
-                    <div className="fw-bold text-primary">
-                      {selectedMahasiswa.semester
-                        ? `Semester ${selectedMahasiswa.semester}`
-                        : "Belum terisi"}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="border rounded-3 p-3 small mb-3">
-                <div className="row g-2">
-                  <div className="col-sm-6">
-                    <span className="text-muted d-block">Jenis Kelamin</span>
-                    <span className="fw-semibold">
-                      {selectedMahasiswa.jenis_kelamin === "P"
-                        ? "Perempuan"
-                        : "Laki-laki"}
-                    </span>
-                  </div>
-                  <div className="col-sm-6">
-                    <span className="text-muted d-block">Tanggal Lahir</span>
-                    <span className="fw-semibold">
-                      {formatTanggal(selectedMahasiswa.tanggal_lahir)}
-                    </span>
-                  </div>
-                  <div className="col-sm-6">
-                    <span className="text-muted d-block">Email</span>
-                    <span className="fw-semibold">
-                      {selectedMahasiswa.email || "-"}
-                    </span>
-                  </div>
-                  <div className="col-sm-6">
-                    <span className="text-muted d-block">No. HP</span>
-                    <span className="fw-semibold">
-                      {selectedMahasiswa.no_hp || "-"}
-                    </span>
-                  </div>
-                  <div className="col-12">
-                    <span className="text-muted d-block">Alamat</span>
-                    <span className="fw-semibold">
-                      {selectedMahasiswa.alamat || "-"}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="border border-primary-subtle bg-primary-subtle bg-opacity-25 rounded-3 p-3 small mb-4">
-                <div className="fw-bold text-primary mb-2">Informasi Wali</div>
-                <div className="row g-2">
-                  <div className="col-sm-6">
-                    <span className="text-muted d-block">Nama Wali</span>
-                    <span className="fw-semibold text-dark">
-                      {selectedMahasiswa.nama_wali || "-"}
-                    </span>
-                  </div>
-                  <div className="col-sm-6">
-                    <span className="text-muted d-block">No. Telepon Wali</span>
-                    <span className="fw-semibold text-dark">
-                      {selectedMahasiswa.no_hp_wali || "-"}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="d-flex gap-2">
-                {!selectedMahasiswa.is_nonaktif && (
-                  <button
-                    type="button"
-                    className="btn btn-outline-danger w-100"
-                    disabled={updatingNim === selectedMahasiswa.nim}
-                    onClick={() => handleNonaktifkan(selectedMahasiswa)}
-                  >
-                    {updatingNim === selectedMahasiswa.nim
-                      ? "Memproses..."
-                      : "Nonaktifkan Mahasiswa"}
-                  </button>
-                )}
                 <button
                   type="button"
-                  className="btn btn-primary w-100"
-                  onClick={() => setSelectedMahasiswa(null)}
+                  className="btn-close btn-close-white"
+                  onClick={() => setDetailMhs(null)}
+                />
+              </div>
+
+              <div className="mhs-modal-body small">
+                <div className="row g-3 mb-3">
+                  <div className="col-sm-6">
+                    <div className="mhs-info-box">
+                      <div className="text-muted">NIM</div>
+                      <div className="fw-semibold">{detailMhs.mhs.nim}</div>
+                    </div>
+                  </div>
+                  <div className="col-sm-6">
+                    <div className="mhs-info-box">
+                      <div className="text-muted">Nama Lengkap</div>
+                      <div className="fw-semibold">{detailMhs.mhs.nama}</div>
+                    </div>
+                  </div>
+                  <div className="col-sm-6">
+                    <div className="mhs-info-box">
+                      <div className="text-muted">Jenis Kelamin</div>
+                      <div className="fw-semibold">
+                        {normalizeGender(detailMhs.mhs) === "P"
+                          ? "Perempuan (P)"
+                          : "Laki-laki (L)"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="col-sm-6">
+                    <div className="mhs-info-box">
+                      <div className="text-muted">Tahun Masuk &amp; Semester</div>
+                      <div className="fw-semibold">
+                        {extractYear(detailMhs.mhs.tahun_masuk)} • Semester{" "}
+                        {hitungSemester(detailMhs.mhs.tahun_masuk) ?? "-"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="col-sm-6">
+                    <div className="mhs-info-box">
+                      <div className="text-muted">No. HP</div>
+                      <div className="fw-semibold">
+                        {detailMhs.mhs.no_hp || "-"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="col-sm-6">
+                    <div className="mhs-info-box">
+                      <div className="text-muted">Email</div>
+                      <div className="fw-semibold">
+                        {detailMhs.mhs.email || "-"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="col-sm-6">
+                    <div className="mhs-info-box">
+                      <div className="text-muted">Wali</div>
+                      <div className="fw-semibold">
+                        {detailMhs.mhs.nama_wali || "-"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="col-sm-6">
+                    <div className="mhs-info-box">
+                      <div className="text-muted">No. HP Wali</div>
+                      <div className="fw-semibold">
+                        {detailMhs.mhs.no_hp_wali || "-"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="col-12">
+                    <div className="mhs-info-box">
+                      <div className="text-muted">Alamat Asal</div>
+                      <div className="fw-semibold">
+                        {detailMhs.mhs.alamat || "-"}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="d-flex justify-content-between align-items-center mb-2">
+                  <span className="fw-semibold text-dark">Informasi Kamar</span>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary rounded-3"
+                    onClick={() => setShowRoomInModal((prev) => !prev)}
+                  >
+                    {showRoomInModal ? "Sembunyikan Data Kamar" : "Lihat Data Kamar"}
+                  </button>
+                </div>
+
+                {showRoomInModal && (
+                  <div className="mhs-room-box">
+                    {detailMhs.roomInfo ? (
+                      <div className="row g-2">
+                        <div className="col-sm-6">
+                          <div className="text-muted">Gedung</div>
+                          <div className="fw-semibold">
+                            {detailMhs.roomInfo.gedung?.kode_gedung || "-"}
+                          </div>
+                        </div>
+                        <div className="col-sm-6">
+                          <div className="text-muted">No. Kamar</div>
+                          <div className="fw-semibold">
+                            Kamar {detailMhs.roomInfo.kamar?.no_kamar || "-"}
+                          </div>
+                        </div>
+                        <div className="col-sm-6">
+                          <div className="text-muted">Status Kamar</div>
+                          <div className="fw-semibold">
+                            {detailMhs.roomInfo.kamar?.status_kamar || "-"}
+                          </div>
+                        </div>
+                        <div className="col-sm-6">
+                          <div className="text-muted">Status Pemesanan</div>
+                          <div className="fw-semibold">
+                            {detailMhs.roomInfo.order?.status_pemesanan || "-"}
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="text-muted">
+                        Mahasiswa ini belum memiliki data pemesanan kamar.
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="mhs-modal-foot">
+                <button
+                  type="button"
+                  className="btn btn-primary rounded-3 px-4 fw-semibold"
+                  onClick={() => setDetailMhs(null)}
                 >
                   Tutup
                 </button>

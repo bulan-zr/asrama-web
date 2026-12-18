@@ -1,0 +1,276 @@
+.kmr-page {
+  --navy: #0f294a;
+  --blue: #2563eb;
+  --sky: #0284c7;
+  --teal: #0d9488;
+  --rose: #e11d48;
+  --border: #e2e8f0;
+  text-align: left;
+}
+
+.kmr-hero {
+  background: linear-gradient(120deg, #0f294a 0%, #1d4ed8 60%, #0284c7 100%);
+  color: #ffffff;
+  border-radius: 22px;
+  padding: 24px 28px;
+  box-shadow: 0 14px 30px rgba(15, 41, 74, 0.16);
+  text-align: left;
+}
+
+.kmr-hero-admin {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  padding: 5px 12px;
+  margin-bottom: 10px;
+}
+
+.kmr-hero-sub {
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.kmr-summary-box {
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 16px;
+  padding: 12px 16px;
+  min-width: 110px;
+}
+
+.kmr-card {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+}
+
+.kmr-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.kmr-search-wrap {
+  flex: 1 1 260px;
+  min-width: 220px;
+}
+
+.kmr-filter-wrap {
+  width: 220px;
+  flex-shrink: 0;
+}
+
+.kmr-input {
+  background-color: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 9px 12px;
+  font-size: 0.88rem;
+}
+
+.kmr-input:focus {
+  background-color: #ffffff;
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.kmr-gedung-tile {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-top: 4px solid var(--blue);
+  border-radius: 18px;
+  padding: 20px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.kmr-gedung-tile.is-putri {
+  border-top-color: #db2777;
+}
+
+.kmr-gedung-tile:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.08);
+}
+
+.kmr-detail-banner {
+  background: linear-gradient(120deg, #0f294a 0%, #1d4ed8 65%, #0284c7 100%);
+  color: #ffffff;
+  border-radius: 22px;
+  padding: 24px 28px;
+  box-shadow: 0 14px 30px rgba(15, 41, 74, 0.16);
+}
+
+.kmr-fas-chip {
+  background: #eff6ff;
+  color: #1e40af;
+  border: 1px solid #bfdbfe;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.kmr-room-card {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-left: 5px solid #16a34a;
+  border-radius: 18px;
+  padding: 18px 20px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.04);
+}
+
+.kmr-room-card.is-terisi {
+  border-left-color: #2563eb;
+}
+
+.kmr-occupant-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+
+.kmr-btn-primary {
+  background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);
+  color: #ffffff;
+  border: none;
+  border-radius: 12px;
+  padding: 9px 14px;
+  font-weight: 600;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.22);
+}
+
+.kmr-btn-primary:hover {
+  color: #ffffff;
+  filter: brightness(1.06);
+}
+
+/* Pagination */
+.kmr-pagination-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.kmr-pagination {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 8px 12px;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.05);
+}
+
+.kmr-page-btn {
+  min-width: 36px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.85rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kmr-page-btn:hover:not(:disabled) {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.kmr-page-btn.is-active {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #ffffff;
+}
+
+.kmr-page-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.kmr-page-dots {
+  padding: 0 6px;
+  color: #64748b;
+  font-weight: 700;
+}
+
+/* Modal */
+.kmr-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  z-index: 1050;
+}
+
+.kmr-modal {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  width: 100%;
+  max-width: 620px;
+  max-height: 90vh;
+  overflow-y: auto;
+  box-shadow: 0 28px 70px rgba(15, 23, 42, 0.32);
+  text-align: left;
+}
+
+.kmr-modal-head {
+  background: linear-gradient(120deg, #0f294a 0%, #1d4ed8 100%);
+  color: #ffffff;
+  padding: 18px 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.kmr-info-box {
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+
+.kmr-wali-box {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 14px;
+  padding: 14px;
+}
+
+.kmr-modal-foot {
+  background: #f8fafc;
+  border-top: 1px solid var(--border);
+  padding: 14px 24px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}

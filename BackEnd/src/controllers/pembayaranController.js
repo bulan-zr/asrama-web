@@ -1,4 +1,66 @@
 const Pembayaran = require("../models/pembayaranModel");
+const Pemesanan = require("../models/pemesananModel");
+const Kamar = require("../models/kamarModel");
+
+const verifikasiPembayaran = (req, res) => {
+  const { id } = req.params;
+  const idAdmin = req.body?.id_admin || req.user?.id || null;
+
+  Pembayaran.getPembayaranById(id, (err, rows) => {
+    if (err) return res.status(500).json({ error: err.message });
+    if (!rows || rows.length === 0) {
+      return res.status(404).json({ message: "Pembayaran tidak ditemukan" });
+    }
+
+    const pay = rows[0];
+    const nowMysql = new Date().toISOString().slice(0, 19).replace("T", " ");
+
+    Pembayaran.updatePembayaran(
+      id,
+      {
+        periode_tagihan: String(pay.periode_tagihan).slice(0, 10),
+        nominal: pay.nominal,
+        status_pembayaran: "LUNAS",
+        id_admin: idAdmin,
+        bukti_bayar: pay.bukti_bayar,
+        tanggal_bayar: pay.tanggal_bayar || nowMysql,
+        id_pemesanan: pay.id_pemesanan,
+        metode_pembayaran: pay.metode_pembayaran || "TRANSFER"
+      },
+      (errUpd) => {
+        if (errUpd) return res.status(500).json({ error: errUpd.message });
+
+        Pemesanan.getPemesananById(pay.id_pemesanan, (errOrd, ordRows) => {
+          if (errOrd || !ordRows?.length) {
+            return res.status(200).json({
+              message: "Pembayaran diverifikasi (LUNAS)"
+            });
+          }
+
+          const ord = ordRows[0];
+          Pemesanan.updatePemesanan(
+            ord.id_pemesanan,
+            {
+              status_pemesanan: "AKTIF",
+              batas_waktu_bayar: String(ord.batas_waktu_bayar).replace("T", " ").slice(0, 19),
+              id_admin: idAdmin,
+              tanggal_mulai: String(ord.tanggal_mulai).slice(0, 10),
+              tanggal_selesai: String(ord.tanggal_selesai).slice(0, 10)
+            },
+            () => {
+              if (Kamar?.updateStatusKamar) {
+                Kamar.updateStatusKamar(ord.id_kamar, "TERISI", () => {});
+              }
+              return res.status(200).json({
+                message: "Pembayaran LUNAS, pemesanan AKTIF, dan kamar TERISI"
+              });
+            }
+          );
+        });
+      }
+    );
+  });
+};
 
 const storePembayaran = (req, res) => {
   const {
@@ -117,6 +179,7 @@ const destroyPembayaran = (req, res) => {
 
 module.exports = {
   storePembayaran,
+  verifikasiPembayaran,
   indexPembayaran,
   showPembayaran,
   updatePembayaran,

@@ -1,78 +1,102 @@
-import { useEffect, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useEffect, useMemo, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import "./Petugas.css";
 
 const PETUGAS_API = "http://localhost:3000/api/petugas";
-const REASON_STORAGE_KEY = "asramaku_petugas_nonaktif_reason";
+const PENUGASAN_API = "http://localhost:3000/api/petugas-pengaduan";
+
+const PAGE_SIZE = 6;
+
+const INITIAL_FORM = {
+  nama: "",
+  tipe_petugas: "TEKNISI",
+  jenis_kelamin: "L",
+  email: "",
+  no_hp: "",
+  alamat: "",
+  password: "",
+  status_petugas: "TERSEDIA",
+};
 
 function Petugas() {
-  const token = localStorage.getItem("token");
+  const getToken = () =>
+    sessionStorage.getItem("token") || localStorage.getItem("token") || "";
 
-  const [petugasList, setPetugasList] = useState([]);
-  const [reasonMap, setReasonMap] = useState(() => {
+  const currentUser = useMemo(() => {
     try {
-      return JSON.parse(localStorage.getItem(REASON_STORAGE_KEY) || "{}");
+      const raw =
+        sessionStorage.getItem("user") || localStorage.getItem("user") || "{}";
+      return JSON.parse(raw);
     } catch {
       return {};
     }
-  });
+  }, []);
+
+  const [petugasList, setPetugasList] = useState([]);
+  const [penugasanList, setPenugasanList] = useState([]);
 
   const [activeTab, setActiveTab] = useState("ALL"); // ALL | AKTIF | NONAKTIF
-  const [filterTipe, setFilterTipe] = useState("ALL"); // ALL | TEKNISI | NON-TEKNISI
+  const [tipeFilter, setTipeFilter] = useState("ALL"); // ALL | TEKNISI | NON-TEKNISI
   const [searchQuery, setSearchQuery] = useState("");
+  const [page, setPage] = useState(1);
 
-  // Pop-up Tambah Petugas
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [nama, setNama] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [noHp, setNoHp] = useState("");
-  const [jenisKelamin, setJenisKelamin] = useState("L");
-  const [tipePetugas, setTipePetugas] = useState("TEKNISI");
-  const [alamat, setAlamat] = useState("");
-  const [savingAdd, setSavingAdd] = useState(false);
-
-  // Pop-up Konfirmasi Nonaktifkan (misal sakit / izin)
-  const [nonaktifTarget, setNonaktifTarget] = useState(null);
-  const [alasanNonaktif, setAlasanNonaktif] = useState("Sakit / Izin");
-  const [savingStatus, setSavingStatus] = useState(false);
+  const [detailPetugas, setDetailPetugas] = useState(null);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [formData, setFormData] = useState(INITIAL_FORM);
+  const [submitting, setSubmitting] = useState(false);
 
   const [loading, setLoading] = useState(true);
-  const [togglingId, setTogglingId] = useState(null);
+  const [updatingId, setUpdatingId] = useState(null);
   const [alertMsg, setAlertMsg] = useState(null);
 
   const authHeaders = {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${token}`,
+    ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}),
   };
 
   const getPetugasId = (p) => p.id_petugas ?? p.id;
 
-  const getStatusPetugas = (p) => {
-    const raw = String(p.status_petugas || p.status || "TERSEDIA").toUpperCase();
-    if (raw === "NONAKTIF" || raw === "TIDAK AKTIF") return "NONAKTIF";
-    if (raw === "BERTUGAS") return "BERTUGAS";
-    return "TERSEDIA";
+  const getStatusDb = (p) =>
+    String(p.status_petugas || p.status || "TERSEDIA").toUpperCase();
+
+  const isAktifPetugas = (p) => getStatusDb(p) !== "NONAKTIF";
+
+  const isSedangBertugas = (p) => {
+    if (getStatusDb(p) === "BERTUGAS") return true;
+    const id = String(getPetugasId(p));
+    return penugasanList.some((t) => {
+      const sameId = String(t.id_petugas ?? t.petugas_id ?? "") === id;
+      const tStatus = String(t.status_penugasan || t.status || "").toUpperCase();
+      return (
+        sameId &&
+        !["SELESAI", "BATAL", "DIBATALKAN", "DONE"].includes(tStatus)
+      );
+    });
   };
 
-  const isPetugasAktif = (p) => getStatusPetugas(p) !== "NONAKTIF";
-
-  const fetchPetugas = async () => {
+  const fetchAll = async () => {
     setLoading(true);
     setAlertMsg(null);
+    const headers = getToken() ? { Authorization: `Bearer ${getToken()}` } : {};
+
     try {
-      const res = await fetch(PETUGAS_API, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.message || data.error || "Gagal memuat data petugas");
+      const [resP, resT] = await Promise.all([
+        fetch(PETUGAS_API, { headers }),
+        fetch(PENUGASAN_API, { headers }).catch(() => null),
+      ]);
+
+      if (!resP.ok) throw new Error("Gagal memuat data petugas");
+      const dP = await resP.json();
+      setPetugasList(Array.isArray(dP) ? dP : dP.data || []);
+
+      if (resT?.ok) {
+        const dT = await resT.json();
+        setPenugasanList(Array.isArray(dT) ? dT : dT.data || []);
       }
-      const rows = Array.isArray(data) ? data : data.data || [];
-      setPetugasList(rows);
     } catch (err) {
       setAlertMsg({
         type: "danger",
-        text: err.message || "Tidak dapat terhubung ke server",
+        text: err.message || "Terjadi kesalahan saat memuat petugas",
       });
     } finally {
       setLoading(false);
@@ -80,605 +104,672 @@ function Petugas() {
   };
 
   useEffect(() => {
-    fetchPetugas();
+    fetchAll();
   }, []);
 
-  const openAddModal = () => {
-    setNama("");
-    setEmail("");
-    setPassword("");
-    setNoHp("");
-    setJenisKelamin("L");
-    setTipePetugas("TEKNISI");
-    setAlamat("");
-    setIsAddModalOpen(true);
-  };
+  const stats = useMemo(() => {
+    const semua = petugasList.length;
+    const aktif = petugasList.filter((p) => isAktifPetugas(p)).length;
+    const nonaktif = semua - aktif;
+    return { semua, aktif, nonaktif };
+  }, [petugasList, penugasanList]);
 
-  const handleCreatePetugas = async (e) => {
+  const filteredList = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return petugasList.filter((p) => {
+      const aktif = isAktifPetugas(p);
+      if (activeTab === "AKTIF" && !aktif) return false;
+      if (activeTab === "NONAKTIF" && aktif) return false;
+
+      const tipe = String(p.tipe_petugas || "").toUpperCase();
+      if (tipeFilter !== "ALL" && tipe !== tipeFilter) return false;
+
+      if (!q) return true;
+      const nama = String(p.nama || "").toLowerCase();
+      const email = String(p.email || "").toLowerCase();
+      const hp = String(p.no_hp || "").toLowerCase();
+      const alamat = String(p.alamat || "").toLowerCase();
+      const status = getStatusDb(p).toLowerCase();
+      return (
+        nama.includes(q) ||
+        tipe.toLowerCase().includes(q) ||
+        email.includes(q) ||
+        hp.includes(q) ||
+        alamat.includes(q) ||
+        status.includes(q)
+      );
+    });
+  }, [petugasList, activeTab, tipeFilter, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredList.length / PAGE_SIZE));
+  const curPage = Math.min(page, totalPages);
+  const visibleRows = filteredList.slice(
+    (curPage - 1) * PAGE_SIZE,
+    curPage * PAGE_SIZE
+  );
+
+  const handleTambahPetugas = async (e) => {
     e.preventDefault();
+    setSubmitting(true);
     setAlertMsg(null);
-    setSavingAdd(true);
-
     try {
+      const payload = {
+        ...formData,
+        status_petugas: "TERSEDIA",
+      };
       const res = await fetch(PETUGAS_API, {
         method: "POST",
         headers: authHeaders,
-        body: JSON.stringify({
-          nama: nama.trim(),
-          email: email.trim(),
-          password,
-          no_hp: noHp.trim(),
-          jenis_kelamin: jenisKelamin,
-          tipe_petugas: tipePetugas,
-          alamat: alamat.trim(),
-          status_petugas: "TERSEDIA",
-        }),
+        body: JSON.stringify(payload),
       });
-      const data = await res.json();
-
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.message || data.error || "Gagal menambah petugas");
       }
-
-      setAlertMsg({
-        type: "success",
-        text: `Petugas "${nama.trim()}" berhasil ditambahkan.`,
-      });
-      setIsAddModalOpen(false);
-      await fetchPetugas();
+      setShowAddModal(false);
+      setFormData(INITIAL_FORM);
+      setAlertMsg({ type: "success", text: "Petugas baru berhasil ditambahkan." });
+      await fetchAll();
     } catch (err) {
       setAlertMsg({
         type: "danger",
         text: err.message || "Terjadi kesalahan saat menambah petugas",
       });
     } finally {
-      setSavingAdd(false);
+      setSubmitting(false);
     }
   };
 
-  const openNonaktifModal = (p) => {
-    setNonaktifTarget(p);
-    setAlasanNonaktif(reasonMap[String(getPetugasId(p))] || "Sakit / Izin");
-  };
+  const handleNonaktifkan = async (p) => {
+    if (isSedangBertugas(p)) {
+      setAlertMsg({
+        type: "warning",
+        text: `Petugas ${p.nama} tidak bisa dinonaktifkan karena sedang BERTUGAS.`,
+      });
+      return;
+    }
 
-  const handleConfirmNonaktifkan = async (e) => {
-    e.preventDefault();
-    if (!nonaktifTarget) return;
+    const id = getPetugasId(p);
+    if (!window.confirm(`Nonaktifkan petugas ${p.nama}?`)) return;
 
-    const id = getPetugasId(nonaktifTarget);
-    setSavingStatus(true);
-    setTogglingId(id);
+    setUpdatingId(id);
     setAlertMsg(null);
-
     try {
-      let res = await fetch(`${PETUGAS_API}/${id}`, {
+      const res = await fetch(`${PETUGAS_API}/${id}`, {
         method: "PUT",
         headers: authHeaders,
         body: JSON.stringify({
-          nama: nonaktifTarget.nama,
-          email: nonaktifTarget.email,
-          no_hp: nonaktifTarget.no_hp,
-          jenis_kelamin: nonaktifTarget.jenis_kelamin,
-          tipe_petugas: nonaktifTarget.tipe_petugas,
-          alamat: nonaktifTarget.alamat,
+          ...p,
           status_petugas: "NONAKTIF",
         }),
       });
-
-      if (!res.ok) {
-        res = await fetch(`${PETUGAS_API}/${id}`, {
-          method: "DELETE",
-          headers: authHeaders,
-        });
-      }
-
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(
           data.message || data.error || "Gagal menonaktifkan petugas"
         );
       }
-
-      const updatedReasons = {
-        ...reasonMap,
-        [String(id)]: alasanNonaktif.trim() || "Nonaktif",
-      };
-      setReasonMap(updatedReasons);
-      localStorage.setItem(REASON_STORAGE_KEY, JSON.stringify(updatedReasons));
-
-      setPetugasList((prev) =>
-        prev.map((item) =>
-          getPetugasId(item) === id
-            ? { ...item, status_petugas: "NONAKTIF" }
-            : item
-        )
-      );
-
       setAlertMsg({
         type: "success",
-        text: `Petugas ${nonaktifTarget.nama} berhasil dinonaktifkan (${
-          alasanNonaktif.trim() || "Nonaktif"
-        }). Data tetap tampil di tab Nonaktif.`,
+        text: `Petugas ${p.nama} berhasil diubah menjadi NONAKTIF.`,
       });
-      setNonaktifTarget(null);
+      await fetchAll();
     } catch (err) {
       setAlertMsg({
         type: "danger",
         text: err.message || "Terjadi kesalahan saat menonaktifkan petugas",
       });
     } finally {
-      setSavingStatus(false);
-      setTogglingId(null);
+      setUpdatingId(null);
     }
   };
 
-  const handleAktifkanKembali = async (p) => {
-    const id = getPetugasId(p);
-    if (!window.confirm(`Aktifkan kembali petugas ${p.nama}?`)) return;
-
-    setTogglingId(id);
-    setAlertMsg(null);
-
-    try {
-      const res = await fetch(`${PETUGAS_API}/${id}`, {
-        method: "PUT",
-        headers: authHeaders,
-        body: JSON.stringify({
-          nama: p.nama,
-          email: p.email,
-          no_hp: p.no_hp,
-          jenis_kelamin: p.jenis_kelamin,
-          tipe_petugas: p.tipe_petugas,
-          alamat: p.alamat,
-          status_petugas: "TERSEDIA",
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(
-          data.message || data.error || "Gagal mengaktifkan petugas"
-        );
-      }
-
-      const updatedReasons = { ...reasonMap };
-      delete updatedReasons[String(id)];
-      setReasonMap(updatedReasons);
-      localStorage.setItem(REASON_STORAGE_KEY, JSON.stringify(updatedReasons));
-
-      setPetugasList((prev) =>
-        prev.map((item) =>
-          getPetugasId(item) === id
-            ? { ...item, status_petugas: "TERSEDIA" }
-            : item
-        )
-      );
-
-      setAlertMsg({
-        type: "success",
-        text: `Petugas ${p.nama} berhasil diaktifkan kembali.`,
-      });
-    } catch (err) {
-      setAlertMsg({
-        type: "danger",
-        text: err.message || "Terjadi kesalahan saat mengaktifkan petugas",
-      });
-    } finally {
-      setTogglingId(null);
+  const renderPagination = () => {
+    if (totalPages <= 1) return null;
+    const items = [];
+    if (totalPages <= 7) {
+      for (let i = 1; i <= totalPages; i += 1) items.push(i);
+    } else if (curPage <= 3) {
+      items.push(1, 2, 3, "...", totalPages);
+    } else if (curPage >= totalPages - 2) {
+      items.push(1, "...", totalPages - 2, totalPages - 1, totalPages);
+    } else {
+      items.push(1, "...", curPage - 1, curPage, curPage + 1, "...", totalPages);
     }
-  };
 
-  const countAll = petugasList.length;
-  const countAktif = petugasList.filter(isPetugasAktif).length;
-  const countNonaktif = countAll - countAktif;
-
-  const filteredPetugas = petugasList.filter((p) => {
-    const q = searchQuery.trim().toLowerCase();
-    const cocokCari =
-      !q ||
-      String(p.nama || "").toLowerCase().includes(q) ||
-      String(p.email || "").toLowerCase().includes(q) ||
-      String(p.no_hp || "").toLowerCase().includes(q) ||
-      String(p.alamat || "").toLowerCase().includes(q);
-
-    const aktif = isPetugasAktif(p);
-    const cocokTab =
-      activeTab === "ALL" ||
-      (activeTab === "AKTIF" && aktif) ||
-      (activeTab === "NONAKTIF" && !aktif);
-
-    const tipe = String(p.tipe_petugas || "").toUpperCase();
-    const cocokTipe = filterTipe === "ALL" || tipe === filterTipe;
-
-    return cocokCari && cocokTab && cocokTipe;
-  });
-
-  const getStatusBadgeClass = (status) => {
-    if (status === "NONAKTIF") return "bg-secondary-subtle text-secondary";
-    if (status === "BERTUGAS") return "bg-warning-subtle text-warning-emphasis";
-    return "bg-success-subtle text-success";
+    return (
+      <div className="ptg-pagination-wrap">
+        <div className="ptg-pagination">
+          <button
+            type="button"
+            className="ptg-page-btn"
+            disabled={curPage <= 1}
+            onClick={() => setPage(1)}
+          >
+            «
+          </button>
+          <button
+            type="button"
+            className="ptg-page-btn"
+            disabled={curPage <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            ‹
+          </button>
+          {items.map((it, i) =>
+            it === "..." ? (
+              <span key={`d-${i}`} className="ptg-page-dots">
+                …
+              </span>
+            ) : (
+              <button
+                key={it}
+                type="button"
+                className={`ptg-page-btn ${curPage === it ? "is-active" : ""}`}
+                onClick={() => setPage(it)}
+              >
+                {it}
+              </button>
+            )
+          )}
+          <button
+            type="button"
+            className="ptg-page-btn"
+            disabled={curPage >= totalPages}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+          >
+            ›
+          </button>
+          <button
+            type="button"
+            className="ptg-page-btn"
+            disabled={curPage >= totalPages}
+            onClick={() => setPage(totalPages)}
+          >
+            »
+          </button>
+        </div>
+      </div>
+    );
   };
 
   return (
     <motion.div
+      className="ptg-page"
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25 }}
     >
-      <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
-        <div>
-          <h3 className="fw-bold mb-1">Kelola Petugas</h3>
-          <p className="text-muted small mb-0">
-            Data petugas nonaktif tetap tersimpan dan tampil di web agar bisa
-            diaktifkan kembali.
-          </p>
-        </div>
+      {/* Hero Biru Rata Kiri */}
+      <div className="ptg-hero mb-4">
+        <div className="d-flex flex-wrap justify-content-between align-items-center gap-3">
+          <div>
+            <div className="ptg-hero-admin">
+              Admin : {currentUser?.nama || "ADMIN"}
+            </div>
+            <h3 className="fw-bold mb-1">Kelola Petugas</h3>
+            <p className="ptg-hero-sub small mb-0">
+              Kelola petugas asrama (TEKNISI &amp; NON-TEKNISI), pantau status
+              BERTUGAS, dan lihat detail lengkap.
+            </p>
+          </div>
 
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={openAddModal}
-        >
-          + Tambah Petugas
-        </button>
+          <div className="d-flex flex-wrap align-items-center gap-2">
+            <div className="ptg-stat-pill">
+              <div className="small opacity-75">Semua</div>
+              <div className="fs-5 fw-bold">{stats.semua}</div>
+            </div>
+            <div className="ptg-stat-pill">
+              <div className="small opacity-75">Aktif</div>
+              <div className="fs-5 fw-bold">{stats.aktif}</div>
+            </div>
+            <div className="ptg-stat-pill">
+              <div className="small opacity-75">Nonaktif</div>
+              <div className="fs-5 fw-bold">{stats.nonaktif}</div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-light fw-semibold text-primary rounded-3 px-3 py-2 ms-1"
+              onClick={() => {
+                setFormData(INITIAL_FORM);
+                setShowAddModal(true);
+              }}
+            >
+              + Tambah Petugas
+            </button>
+          </div>
+        </div>
       </div>
 
       {alertMsg && (
-        <div className={`alert alert-${alertMsg.type} py-2 small mb-4`}>
+        <div className={`alert alert-${alertMsg.type} rounded-4 small mb-4`}>
           {alertMsg.text}
         </div>
       )}
 
-      {/* Tab Semua / Aktif / Nonaktif + Filter Tipe + Cari */}
-      <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
-        <div className="d-flex flex-wrap gap-2">
+      <div className="ptg-card p-4">
+        {/* Tabs: Semua | Aktif | Nonaktif */}
+        <div className="d-flex flex-wrap gap-2 mb-3">
           <button
             type="button"
-            className={`btn ${
-              activeTab === "ALL" ? "btn-primary" : "btn-outline-primary bg-white"
-            }`}
-            onClick={() => setActiveTab("ALL")}
+            className={`ptg-tab-btn ${activeTab === "ALL" ? "is-active" : ""}`}
+            onClick={() => {
+              setActiveTab("ALL");
+              setPage(1);
+            }}
           >
-            Semua <span className="badge bg-light text-dark ms-1">{countAll}</span>
+            Semua <span className="badge bg-light text-dark">{stats.semua}</span>
           </button>
-
           <button
             type="button"
-            className={`btn ${
-              activeTab === "AKTIF"
-                ? "btn-primary"
-                : "btn-outline-primary bg-white"
-            }`}
-            onClick={() => setActiveTab("AKTIF")}
+            className={`ptg-tab-btn ${activeTab === "AKTIF" ? "is-active" : ""}`}
+            onClick={() => {
+              setActiveTab("AKTIF");
+              setPage(1);
+            }}
           >
-            Aktif{" "}
-            <span className="badge bg-light text-dark ms-1">{countAktif}</span>
+            Aktif <span className="badge bg-light text-dark">{stats.aktif}</span>
           </button>
-
           <button
             type="button"
-            className={`btn ${
-              activeTab === "NONAKTIF"
-                ? "btn-primary"
-                : "btn-outline-primary bg-white"
+            className={`ptg-tab-btn ${
+              activeTab === "NONAKTIF" ? "is-active" : ""
             }`}
-            onClick={() => setActiveTab("NONAKTIF")}
+            onClick={() => {
+              setActiveTab("NONAKTIF");
+              setPage(1);
+            }}
           >
             Nonaktif{" "}
-            <span className="badge bg-light text-dark ms-1">{countNonaktif}</span>
+            <span className="badge bg-light text-dark">{stats.nonaktif}</span>
           </button>
         </div>
 
-        <div className="d-flex flex-wrap gap-2">
-          <select
-            className="form-select"
-            style={{ width: "auto" }}
-            value={filterTipe}
-            onChange={(e) => setFilterTipe(e.target.value)}
-          >
-            <option value="ALL">Semua Tipe</option>
-            <option value="TEKNISI">TEKNISI</option>
-            <option value="NON-TEKNISI">NON-TEKNISI</option>
-          </select>
-
-          <input
-            type="text"
-            className="form-control"
-            style={{ maxWidth: "240px" }}
-            placeholder="Cari nama, email, HP, alamat..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
+        {/* Search Ketik + Dropdown Tipe (TEKNISI / NON-TEKNISI) */}
+        <div className="row g-2 mb-4">
+          <div className="col-md-8">
+            <input
+              type="text"
+              className="form-control ptg-input"
+              placeholder="Cari nama, tipe, status, email, HP, atau alamat..."
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+          <div className="col-md-4">
+            <select
+              className="form-select ptg-input"
+              value={tipeFilter}
+              onChange={(e) => {
+                setTipeFilter(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="ALL">Semua Tipe</option>
+              <option value="TEKNISI">TEKNISI</option>
+              <option value="NON-TEKNISI">NON-TEKNISI</option>
+            </select>
+          </div>
         </div>
-      </div>
 
-      {/* Tabel Petugas */}
-      <div className="card border-0 shadow-sm rounded-4 p-4">
+        {/* Tabel: Nama | Tipe | Status | Aksi */}
         {loading ? (
-          <div className="text-muted small">Memuat data petugas...</div>
-        ) : filteredPetugas.length === 0 ? (
-          <div className="text-muted small">
-            Belum ada data petugas pada tab/filter ini.
+          <div className="text-muted small py-3">Memuat data petugas...</div>
+        ) : visibleRows.length === 0 ? (
+          <div className="text-center text-muted small py-4">
+            Tidak ada petugas yang sesuai.
           </div>
         ) : (
-          <div className="table-responsive">
-            <table className="table table-hover align-middle mb-0">
-              <thead className="table-light">
-                <tr>
-                  <th>Nama & JK</th>
-                  <th>Tipe Petugas</th>
-                  <th>Kontak & Alamat</th>
-                  <th>Status</th>
-                  <th className="text-end">Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredPetugas.map((p) => {
-                  const id = getPetugasId(p);
-                  const status = getStatusPetugas(p);
-                  const aktif = status !== "NONAKTIF";
-                  const catatan = reasonMap[String(id)];
+          <>
+            <div className="table-responsive">
+              <table className="table ptg-table align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th>Nama</th>
+                    <th>Tipe</th>
+                    <th>Status</th>
+                    <th className="text-center">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleRows.map((p) => {
+                    const id = getPetugasId(p);
+                    const aktif = isAktifPetugas(p);
+                    const sedangBertugas = isSedangBertugas(p);
+                    const statusDb = getStatusDb(p);
+                    const statusLabel = sedangBertugas ? "BERTUGAS" : statusDb;
 
-                  return (
-                    <tr key={id}>
-                      <td>
-                        <div className="fw-semibold">{p.nama}</div>
-                        <div className="text-muted small">
-                          {p.jenis_kelamin === "P"
-                            ? "Perempuan (P)"
-                            : "Laki-laki (L)"}
-                        </div>
-                      </td>
-
-                      <td>
-                        <span className="badge bg-primary-subtle text-primary">
-                          {p.tipe_petugas || "-"}
-                        </span>
-                      </td>
-
-                      <td className="small">
-                        <div>
-                          {p.email || "-"} • {p.no_hp || "-"}
-                        </div>
-                        <div className="text-muted">{p.alamat || "-"}</div>
-                      </td>
-
-                      <td>
-                        <span className={`badge ${getStatusBadgeClass(status)}`}>
-                          {status}
-                        </span>
-                        {!aktif && catatan && (
-                          <div className="text-muted small mt-1">{catatan}</div>
-                        )}
-                      </td>
-
-                      <td className="text-end">
-                        {aktif ? (
+                    return (
+                      <tr key={id}>
+                        <td className="ptg-name-text">{p.nama}</td>
+                        <td>
+                          <span className="badge bg-primary-subtle text-primary rounded-pill px-3 py-1">
+                            {p.tipe_petugas || "-"}
+                          </span>
+                        </td>
+                        <td>
+                          <span
+                            className={`badge rounded-pill px-3 py-1 ${
+                              statusLabel === "NONAKTIF"
+                                ? "bg-secondary-subtle text-secondary"
+                                : statusLabel === "BERTUGAS"
+                                ? "bg-warning-subtle text-warning-emphasis"
+                                : "bg-success-subtle text-success"
+                            }`}
+                          >
+                            {statusLabel}
+                          </span>
+                        </td>
+                        <td className="text-center">
                           <button
                             type="button"
-                            className="btn btn-sm btn-outline-danger"
-                            disabled={togglingId === id}
-                            onClick={() => openNonaktifModal(p)}
+                            className="btn btn-sm btn-outline-primary rounded-3 px-3 me-2"
+                            onClick={() =>
+                              setDetailPetugas({
+                                ...p,
+                                _statusLabel: statusLabel,
+                                _sedangBertugas: sedangBertugas,
+                              })
+                            }
                           >
-                            {togglingId === id ? "..." : "Nonaktifkan"}
+                            Detail
                           </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline-success"
-                            disabled={togglingId === id}
-                            onClick={() => handleAktifkanKembali(p)}
-                          >
-                            {togglingId === id ? "..." : "Aktifkan"}
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                          {aktif && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-danger rounded-3 px-3"
+                              disabled={updatingId === id || sedangBertugas}
+                              title={
+                                sedangBertugas
+                                  ? "Tidak bisa dinonaktifkan saat BERTUGAS"
+                                  : "Nonaktifkan petugas"
+                              }
+                              onClick={() => handleNonaktifkan(p)}
+                            >
+                              {updatingId === id ? "..." : "Nonaktifkan"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {renderPagination()}
+          </>
         )}
       </div>
 
-      {/* POP-UP KONFIRMASI NONAKTIFKAN PETUGAS (SAKIT / IZIN) */}
+      {/* Modal Detail Petugas */}
       <AnimatePresence>
-        {nonaktifTarget && (
+        {detailPetugas && (
           <motion.div
-            className="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center p-3"
-            style={{ backgroundColor: "rgba(7, 25, 55, 0.55)", zIndex: 1050 }}
+            className="ptg-backdrop"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={() => setNonaktifTarget(null)}
+            onClick={() => setDetailPetugas(null)}
           >
             <motion.div
-              className="bg-white rounded-4 shadow-lg p-4 w-100"
-              style={{ maxWidth: "420px" }}
-              initial={{ opacity: 0, scale: 0.92, y: 14 }}
+              className="ptg-modal"
+              initial={{ opacity: 0, scale: 0.95, y: 14 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.92, y: 12 }}
+              exit={{ opacity: 0, scale: 0.95, y: 14 }}
               onClick={(e) => e.stopPropagation()}
             >
-              <h5 className="fw-bold mb-1">Nonaktifkan Petugas</h5>
-              <p className="text-muted small mb-3">
-                Petugas: <strong>{nonaktifTarget.nama}</strong>. Data tetap
-                tersimpan dan bisa diaktifkan kembali.
-              </p>
-
-              <form onSubmit={handleConfirmNonaktifkan}>
-                <div className="mb-4">
-                  <label className="form-label small fw-semibold">
-                    Keterangan / Alasan
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    placeholder="Contoh: Sakit, Izin 1 hari"
-                    value={alasanNonaktif}
-                    onChange={(e) => setAlasanNonaktif(e.target.value)}
-                  />
+              <div className="ptg-modal-head">
+                <div>
+                  <h6 className="fw-semibold mb-0">{detailPetugas.nama}</h6>
+                  <div className="small opacity-85">
+                    ID: {getPetugasId(detailPetugas)} •{" "}
+                    {detailPetugas.tipe_petugas || "-"}
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  className="btn-close btn-close-white"
+                  onClick={() => setDetailPetugas(null)}
+                />
+              </div>
 
-                <div className="d-flex justify-content-end gap-2">
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary"
-                    onClick={() => setNonaktifTarget(null)}
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    className="btn btn-danger"
-                    disabled={savingStatus}
-                  >
-                    {savingStatus ? "Memproses..." : "Ya, Nonaktifkan"}
-                  </button>
+              <div className="ptg-modal-body small">
+                <div className="row g-3">
+                  <div className="col-sm-6">
+                    <div className="ptg-info-box">
+                      <div className="text-muted">Nama Lengkap</div>
+                      <div className="fw-semibold">{detailPetugas.nama}</div>
+                    </div>
+                  </div>
+                  <div className="col-sm-6">
+                    <div className="ptg-info-box">
+                      <div className="text-muted">Tipe Petugas</div>
+                      <div className="fw-semibold">
+                        {detailPetugas.tipe_petugas || "-"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="col-sm-6">
+                    <div className="ptg-info-box">
+                      <div className="text-muted">Jenis Kelamin</div>
+                      <div className="fw-semibold">
+                        {detailPetugas.jenis_kelamin === "P"
+                          ? "Perempuan (P)"
+                          : "Laki-laki (L)"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="col-sm-6">
+                    <div className="ptg-info-box">
+                      <div className="text-muted">Status Petugas</div>
+                      <div className="fw-semibold">
+                        {detailPetugas._statusLabel}
+                        {detailPetugas._sedangBertugas
+                          ? " (Tidak bisa dinonaktifkan)"
+                          : ""}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="col-sm-6">
+                    <div className="ptg-info-box">
+                      <div className="text-muted">Email</div>
+                      <div className="fw-semibold">
+                        {detailPetugas.email || "-"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="col-sm-6">
+                    <div className="ptg-info-box">
+                      <div className="text-muted">No. HP</div>
+                      <div className="fw-semibold">
+                        {detailPetugas.no_hp || "-"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="col-12">
+                    <div className="ptg-info-box">
+                      <div className="text-muted">Alamat</div>
+                      <div className="fw-semibold">
+                        {detailPetugas.alamat || "-"}
+                      </div>
+                    </div>
+                  </div>
+                  {detailPetugas.created_at && (
+                    <div className="col-12">
+                      <div className="ptg-info-box">
+                        <div className="text-muted">Terdaftar Sejak</div>
+                        <div className="fw-semibold">
+                          {String(detailPetugas.created_at)
+                            .replace("T", " ")
+                            .slice(0, 19)}
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              </form>
+              </div>
+
+              <div className="ptg-modal-foot">
+                <button
+                  type="button"
+                  className="btn btn-primary rounded-3 px-4 fw-semibold"
+                  onClick={() => setDetailPetugas(null)}
+                >
+                  Tutup
+                </button>
+              </div>
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* POP-UP TAMBAH PETUGAS */}
+      {/* Modal Tambah Petugas */}
       <AnimatePresence>
-        {isAddModalOpen && (
+        {showAddModal && (
           <motion.div
-            className="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center p-3"
-            style={{ backgroundColor: "rgba(7, 25, 55, 0.55)", zIndex: 1050 }}
+            className="ptg-backdrop"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={() => setIsAddModalOpen(false)}
+            onClick={() => setShowAddModal(false)}
           >
             <motion.div
-              className="bg-white rounded-4 shadow-lg p-4 w-100"
-              style={{ maxWidth: "480px", maxHeight: "90vh", overflowY: "auto" }}
-              initial={{ opacity: 0, scale: 0.92, y: 14 }}
+              className="ptg-modal"
+              initial={{ opacity: 0, scale: 0.95, y: 14 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.92, y: 12 }}
+              exit={{ opacity: 0, scale: 0.95, y: 14 }}
               onClick={(e) => e.stopPropagation()}
             >
-              <h5 className="fw-bold mb-3">Tambah Petugas Baru</h5>
+              <div className="ptg-modal-head">
+                <h6 className="fw-semibold mb-0">Tambah Petugas Baru</h6>
+                <button
+                  type="button"
+                  className="btn-close btn-close-white"
+                  onClick={() => setShowAddModal(false)}
+                />
+              </div>
 
-              <form onSubmit={handleCreatePetugas}>
-                <div className="mb-3">
-                  <label className="form-label small fw-semibold">
-                    Nama Lengkap
-                  </label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    placeholder="Nama petugas"
-                    value={nama}
-                    onChange={(e) => setNama(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="row g-2 mb-3">
-                  <div className="col-sm-6">
-                    <label className="form-label small fw-semibold">
-                      Jenis Kelamin
-                    </label>
-                    <select
-                      className="form-select"
-                      value={jenisKelamin}
-                      onChange={(e) => setJenisKelamin(e.target.value)}
-                      required
-                    >
-                      <option value="L">Laki-laki (L)</option>
-                      <option value="P">Perempuan (P)</option>
-                    </select>
+              <form
+                onSubmit={handleTambahPetugas}
+                className="d-flex flex-column flex-grow-1 overflow-hidden"
+              >
+                <div className="ptg-modal-body small">
+                  <div className="row g-3">
+                    <div className="col-sm-6">
+                      <label className="form-label fw-semibold">Nama Lengkap</label>
+                      <input
+                        type="text"
+                        className="form-control ptg-input"
+                        value={formData.nama}
+                        onChange={(e) =>
+                          setFormData({ ...formData, nama: e.target.value })
+                        }
+                        required
+                      />
+                    </div>
+                    <div className="col-sm-6">
+                      <label className="form-label fw-semibold">Tipe Petugas</label>
+                      <select
+                        className="form-select ptg-input"
+                        value={formData.tipe_petugas}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            tipe_petugas: e.target.value,
+                          })
+                        }
+                      >
+                        <option value="TEKNISI">TEKNISI</option>
+                        <option value="NON-TEKNISI">NON-TEKNISI</option>
+                      </select>
+                    </div>
+                    <div className="col-sm-6">
+                      <label className="form-label fw-semibold">Jenis Kelamin</label>
+                      <select
+                        className="form-select ptg-input"
+                        value={formData.jenis_kelamin}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            jenis_kelamin: e.target.value,
+                          })
+                        }
+                      >
+                        <option value="L">L</option>
+                        <option value="P">P</option>
+                      </select>
+                    </div>
+                    <div className="col-sm-6">
+                      <label className="form-label fw-semibold">No. HP</label>
+                      <input
+                        type="text"
+                        maxLength={15}
+                        className="form-control ptg-input"
+                        value={formData.no_hp}
+                        onChange={(e) =>
+                          setFormData({ ...formData, no_hp: e.target.value })
+                        }
+                        required
+                      />
+                    </div>
+                    <div className="col-sm-6">
+                      <label className="form-label fw-semibold">Email</label>
+                      <input
+                        type="email"
+                        maxLength={100}
+                        className="form-control ptg-input"
+                        value={formData.email}
+                        onChange={(e) =>
+                          setFormData({ ...formData, email: e.target.value })
+                        }
+                        required
+                      />
+                    </div>
+                    <div className="col-sm-6">
+                      <label className="form-label fw-semibold">Password</label>
+                      <input
+                        type="password"
+                        className="form-control ptg-input"
+                        value={formData.password}
+                        onChange={(e) =>
+                          setFormData({ ...formData, password: e.target.value })
+                        }
+                        required
+                      />
+                    </div>
+                    <div className="col-12">
+                      <label className="form-label fw-semibold">Alamat</label>
+                      <textarea
+                        rows={2}
+                        className="form-control ptg-input"
+                        value={formData.alamat}
+                        onChange={(e) =>
+                          setFormData({ ...formData, alamat: e.target.value })
+                        }
+                        required
+                      />
+                    </div>
                   </div>
-
-                  <div className="col-sm-6">
-                    <label className="form-label small fw-semibold">
-                      Tipe Petugas
-                    </label>
-                    <select
-                      className="form-select"
-                      value={tipePetugas}
-                      onChange={(e) => setTipePetugas(e.target.value)}
-                      required
-                    >
-                      <option value="TEKNISI">TEKNISI</option>
-                      <option value="NON-TEKNISI">NON-TEKNISI</option>
-                    </select>
-                  </div>
                 </div>
 
-                <div className="mb-3">
-                  <label className="form-label small fw-semibold">Email</label>
-                  <input
-                    type="email"
-                    className="form-control"
-                    placeholder="petugas@asramaku.id"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="row g-2 mb-3">
-                  <div className="col-sm-6">
-                    <label className="form-label small fw-semibold">
-                      Password
-                    </label>
-                    <input
-                      type="password"
-                      className="form-control"
-                      placeholder="Buat password akun"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      required
-                    />
-                  </div>
-
-                  <div className="col-sm-6">
-                    <label className="form-label small fw-semibold">
-                      No. HP
-                    </label>
-                    <input
-                      type="text"
-                      className="form-control"
-                      placeholder="08xxxxxxxxxx"
-                      value={noHp}
-                      onChange={(e) => setNoHp(e.target.value)}
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="mb-4">
-                  <label className="form-label small fw-semibold">Alamat</label>
-                  <textarea
-                    rows="2"
-                    className="form-control"
-                    placeholder="Alamat lengkap petugas"
-                    value={alamat}
-                    onChange={(e) => setAlamat(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="d-flex justify-content-end gap-2">
+                <div className="ptg-modal-foot">
                   <button
                     type="button"
-                    className="btn btn-outline-secondary"
-                    onClick={() => setIsAddModalOpen(false)}
+                    className="btn btn-light border rounded-3 px-3"
+                    onClick={() => setShowAddModal(false)}
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
-                    className="btn btn-primary"
-                    disabled={savingAdd}
+                    className="btn btn-primary rounded-3 px-4 fw-semibold"
+                    disabled={submitting}
                   >
-                    {savingAdd ? "Menyimpan..." : "Simpan Petugas"}
+                    {submitting ? "Menyimpan..." : "Simpan Petugas"}
                   </button>
                 </div>
               </form>

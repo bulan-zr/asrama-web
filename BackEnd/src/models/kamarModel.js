@@ -23,6 +23,11 @@ const insertKamar = (data, callback) => {
   );
 };
 
+const updateStatusKamar = (idKamar, statusKamar, callback) => {
+  const q = `UPDATE kamar SET status_kamar = ? WHERE id_kamar = ?`;
+  db.query(q, [statusKamar, idKamar], callback);
+};
+
 const getAllKamar = (callback) => {
   const q = `
     SELECT k.id_kamar, k.no_kamar, k.status_kamar, k.id_gedung,
@@ -69,6 +74,7 @@ module.exports = {
   countKamarByGedung,
   insertKamar,
   getAllKamar,
+  updateStatusKamar,
   getKamarById,
   updateKamar,
   deleteKamar

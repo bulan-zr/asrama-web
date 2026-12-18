@@ -1,486 +1,793 @@
-import { useEffect, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useEffect, useMemo, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import "./Kamar.css";
 
 const GEDUNG_API = "http://localhost:3000/api/gedung";
 const KAMAR_API = "http://localhost:3000/api/kamar";
+const FASILITAS_API = "http://localhost:3000/api/fasilitas";
+const PEMESANAN_API = "http://localhost:3000/api/pemesanan";
+const MAHASISWA_API = "http://localhost:3000/api/mahasiswa";
+
+const PAGE_SIZE = 6;
 
 function Kamar() {
-  const token = localStorage.getItem("token");
+  const getToken = () =>
+    sessionStorage.getItem("token") || localStorage.getItem("token") || "";
+
+  const currentUser = useMemo(() => {
+    try {
+      const raw =
+        sessionStorage.getItem("user") || localStorage.getItem("user") || "{}";
+      return JSON.parse(raw);
+    } catch {
+      return {};
+    }
+  }, []);
 
   const [gedungList, setGedungList] = useState([]);
-  const [selectedGedung, setSelectedGedung] = useState(null);
-  const [kamarDetailList, setKamarDetailList] = useState([]);
-  const [fasilitasGedungSummary, setFasilitasGedungSummary] = useState([]);
-  const [popupKamar, setPopupKamar] = useState(null);
+  const [kamarList, setKamarList] = useState([]);
+  const [fasilitasList, setFasilitasList] = useState([]);
+  const [pemesananList, setPemesananList] = useState([]);
+  const [mahasiswaList, setMahasiswaList] = useState([]);
 
-  const [loadingGedung, setLoadingGedung] = useState(true);
-  const [loadingDetail, setLoadingDetail] = useState(false);
+  // Filter daftar gedung
+  const [gedungSearch, setGedungSearch] = useState("");
+  const [gedungTipe, setGedungTipe] = useState("ALL");
+  const [gedungPage, setGedungPage] = useState(1);
+
+  // Gedung yang sedang dibuka detailnya
+  const [selectedGedung, setSelectedGedung] = useState(null);
+
+  // Filter daftar kamar di dalam gedung terpilih
+  const [kamarSearch, setKamarSearch] = useState("");
+  const [kamarStatusFilter, setKamarStatusFilter] = useState("ALL");
+  const [kamarPage, setKamarPage] = useState(1);
+
+  // Modal detail kamar & toggle data wali
+  const [modalKamar, setModalKamar] = useState(null);
+  const [showWali, setShowWali] = useState(false);
+
+  const [loading, setLoading] = useState(true);
   const [alertMsg, setAlertMsg] = useState(null);
 
-  const authHeaders = {
-    Authorization: `Bearer ${token}`,
-  };
-
-  const fetchGedung = async () => {
-    setLoadingGedung(true);
+  const fetchAll = async () => {
+    setLoading(true);
     setAlertMsg(null);
+    const headers = getToken() ? { Authorization: `Bearer ${getToken()}` } : {};
+
     try {
-      const res = await fetch(GEDUNG_API, { headers: authHeaders });
-      const data = await res.json();
-      if (res.ok) {
-        setGedungList(data.data || []);
-      } else {
-        setAlertMsg({
-          type: "danger",
-          text: data.message || "Gagal memuat daftar gedung",
-        });
+      const [resG, resK, resF, resP, resM] = await Promise.all([
+        fetch(GEDUNG_API, { headers }),
+        fetch(KAMAR_API, { headers }),
+        fetch(FASILITAS_API, { headers }).catch(() => null),
+        fetch(PEMESANAN_API, { headers }).catch(() => null),
+        fetch(MAHASISWA_API, { headers }).catch(() => null),
+      ]);
+
+      if (!resG.ok || !resK.ok) {
+        throw new Error("Gagal memuat data gedung atau kamar");
+      }
+
+      const dG = await resG.json();
+      const dK = await resK.json();
+      setGedungList(Array.isArray(dG) ? dG : dG.data || []);
+      setKamarList(Array.isArray(dK) ? dK : dK.data || []);
+
+      if (resF && resF.ok) {
+        const dF = await resF.json();
+        setFasilitasList(Array.isArray(dF) ? dF : dF.data || []);
+      }
+      if (resP && resP.ok) {
+        const dP = await resP.json();
+        setPemesananList(Array.isArray(dP) ? dP : dP.data || []);
+      }
+      if (resM && resM.ok) {
+        const dM = await resM.json();
+        setMahasiswaList(Array.isArray(dM) ? dM : dM.data || []);
       }
     } catch (err) {
-      setAlertMsg({ type: "danger", text: "Tidak dapat terhubung ke server" });
+      setAlertMsg({
+        type: "danger",
+        text: err.message || "Terjadi kesalahan saat memuat data",
+      });
     } finally {
-      setLoadingGedung(false);
+      setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchGedung();
+    fetchAll();
   }, []);
 
-  const handleLihatDetailGedung = async (gedung) => {
-    setSelectedGedung(gedung);
-    setKamarDetailList([]);
-    setFasilitasGedungSummary([]);
-    setPopupKamar(null);
-    setLoadingDetail(true);
-    setAlertMsg(null);
+  const extractYearOnly = (raw) => {
+    if (!raw) return "-";
+    const str = String(raw).trim();
+    const m = str.match(/^(\d{5})/);
+    if (m) return m[1];
+    const d = new Date(str);
+    return Number.isNaN(d.getTime()) ? "-" : String(d.getFullYear());
+  };
 
-    try {
-      const res = await fetch(`${KAMAR_API}/detail-gedung/${gedung.id_gedung}`, {
-        headers: authHeaders,
-      });
-      const data = await res.json();
+  const hitungSemester = (rawTahun) => {
+    const yearStr = extractYearOnly(rawTahun);
+    const thn = Number(yearStr);
+    if (!thn || Number.isNaN(thn)) return "-";
+    const now = new Date();
+    const selisihBulan =
+      (now.getFullYear() - thn) * 12 + (now.getMonth() + 1);
+    return Math.max(1, Math.ceil(selisihBulan / 6));
+  };
 
-      if (!res.ok) {
-        throw new Error(data.message || "Gagal memuat detail kamar gedung");
+  const getOccupantForRoom = (kamar) => {
+    const kid = String(kamar.id_kamar ?? kamar.id);
+    const activeOrder = pemesananList.find((p) => {
+      const st = String(p.status_pemesanan || "").toUpperCase();
+      return (
+        String(p.id_kamar) === kid &&
+        (st === "AKTIF" || st === "TERJADWAL" || st.includes("MENUNGGU"))
+      );
+    });
+
+    if (!activeOrder) return null;
+
+    const mhs = mahasiswaList.find(
+      (m) => String(m.nim) === String(activeOrder.nim)
+    );
+    return {
+      order: activeOrder,
+      mhs: mhs || {
+        nim: activeOrder.nim,
+        nama: activeOrder.nama_mahasiswa || activeOrder.nama || "Penghuni",
+      },
+    };
+  };
+
+  const globalStats = useMemo(() => {
+    const kapasitas = gedungList.reduce(
+      (acc, g) => acc + Number(g.kapasitas_kamar || 0),
+      0
+    );
+    const terhuni = kamarList.filter(
+      (k) => String(k.status_kamar || "").toUpperCase() === "TERISI"
+    ).length;
+    const basis = Math.max(kapasitas, kamarList.length);
+    return {
+      kapasitas,
+      terhuni,
+      sisa: Math.max(0, basis - terhuni),
+    };
+  }, [gedungList, kamarList]);
+
+  const filteredGedung = useMemo(() => {
+    const q = gedungSearch.trim().toLowerCase();
+    return gedungList.filter((g) => {
+      if (gedungTipe !== "ALL" && g.kategori_gedung !== gedungTipe) {
+        return false;
       }
+      if (!q) return true;
+      const kode = String(g.kode_gedung || "").toLowerCase();
+      const alamat = String(g.alamat || "").toLowerCase();
+      return kode.includes(q) || alamat.includes(q);
+    });
+  }, [gedungList, gedungSearch, gedungTipe]);
 
-      const detailGedung = data.gedung || gedung;
-      const daftarKamar = data.data || [];
+  const totalGedungPages = Math.max(
+    1,
+    Math.ceil(filteredGedung.length / PAGE_SIZE)
+  );
+  const curGedungPage = Math.min(gedungPage, totalGedungPages);
+  const visibleGedung = filteredGedung.slice(
+    (curGedungPage - 1) * PAGE_SIZE,
+    curGedungPage * PAGE_SIZE
+  );
 
-      setSelectedGedung(detailGedung);
-      setKamarDetailList(daftarKamar);
+  const selectedGedungId = selectedGedung
+    ? String(selectedGedung.id_gedung ?? selectedGedung.id)
+    : null;
 
-      const uniqueFas = [];
-      const seen = new Set();
-      daftarKamar.forEach((km) => {
-        (km.fasilitas || []).forEach((f) => {
-          const nama = f.nama_fasilitas;
-          if (nama && !seen.has(nama)) {
-            seen.add(nama);
-            uniqueFas.push(nama);
-          }
-        });
-      });
-      setFasilitasGedungSummary(uniqueFas);
-    } catch (err) {
-      setAlertMsg({
-        type: "danger",
-        text: err.message || "Terjadi kesalahan saat mengambil detail kamar",
-      });
-    } finally {
-      setLoadingDetail(false);
+  const roomsInSelectedGedung = useMemo(() => {
+    if (!selectedGedungId) return [];
+    return kamarList.filter((k) => String(k.id_gedung) === selectedGedungId);
+  }, [kamarList, selectedGedungId]);
+
+  const fasilitasInSelectedGedung = useMemo(() => {
+    if (!roomsInSelectedGedung.length) return [];
+    const roomIds = new Set(
+      roomsInSelectedGedung.map((k) => String(k.id_kamar ?? k.id))
+    );
+    const mapByName = new Map();
+    fasilitasList.forEach((f) => {
+      if (roomIds.has(String(f.id_kamar))) {
+        const key = String(f.nama_fasilitas || "").trim();
+        if (key && !mapByName.has(key.toLowerCase())) {
+          mapByName.set(key.toLowerCase(), key);
+        }
+      }
+    });
+    return Array.from(mapByName.values());
+  }, [fasilitasList, roomsInSelectedGedung]);
+
+  const filteredRooms = useMemo(() => {
+    const q = kamarSearch.trim().toLowerCase();
+    return roomsInSelectedGedung.filter((k) => {
+      const st = String(k.status_kamar || "KOSONG").toUpperCase();
+      if (kamarStatusFilter !== "ALL" && st !== kamarStatusFilter) {
+        return false;
+      }
+      if (!q) return true;
+      const noKamar = String(k.no_kamar || "").toLowerCase();
+      const occ = getOccupantForRoom(k);
+      const namaMhs = String(occ?.mhs?.nama || "").toLowerCase();
+      const nimMhs = String(occ?.mhs?.nim || "").toLowerCase();
+      return noKamar.includes(q) || namaMhs.includes(q) || nimMhs.includes(q);
+    });
+  }, [roomsInSelectedGedung, kamarSearch, kamarStatusFilter, pemesananList, mahasiswaList]);
+
+  const totalKamarPages = Math.max(
+    1,
+    Math.ceil(filteredRooms.length / PAGE_SIZE)
+  );
+  const curKamarPage = Math.min(kamarPage, totalKamarPages);
+  const visibleRooms = filteredRooms.slice(
+    (curKamarPage - 1) * PAGE_SIZE,
+    curKamarPage * PAGE_SIZE
+  );
+
+  const renderPagination = (cur, total, onChange) => {
+    if (total <= 1) return null;
+    const items = [];
+    if (total <= 7) {
+      for (let i = 1; i <= total; i += 1) items.push(i);
+    } else if (cur <= 3) {
+      items.push(1, 2, 3, "...", total);
+    } else if (cur >= total - 2) {
+      items.push(1, "...", total - 2, total - 1, total);
+    } else {
+      items.push(1, "...", cur - 1, cur, cur + 1, "...", total);
     }
+
+    return (
+      <div className="kmr-pagination-wrap">
+        <div className="kmr-pagination">
+          <button
+            type="button"
+            className="kmr-page-btn"
+            disabled={cur <= 1}
+            onClick={() => onChange(1)}
+          >
+            «
+          </button>
+          <button
+            type="button"
+            className="kmr-page-btn"
+            disabled={cur <= 1}
+            onClick={() => onChange(cur - 1)}
+          >
+            ‹
+          </button>
+          {items.map((it, idx) =>
+            it === "..." ? (
+              <span key={`d-${idx}`} className="kmr-page-dots">
+                …
+              </span>
+            ) : (
+              <button
+                key={it}
+                type="button"
+                className={`kmr-page-btn ${cur === it ? "is-active" : ""}`}
+                onClick={() => onChange(it)}
+              >
+                {it}
+              </button>
+            )
+          )}
+          <button
+            type="button"
+            className="kmr-page-btn"
+            disabled={cur >= total}
+            onClick={() => onChange(cur + 1)}
+          >
+            ›
+          </button>
+          <button
+            type="button"
+            className="kmr-page-btn"
+            disabled={cur >= total}
+            onClick={() => onChange(total)}
+          >
+            »
+          </button>
+        </div>
+      </div>
+    );
   };
 
-  const handleKembaliKeBlok = () => {
-    setSelectedGedung(null);
-    setKamarDetailList([]);
-    setFasilitasGedungSummary([]);
-    setPopupKamar(null);
-    setAlertMsg(null);
-  };
-
-  const isKamarTerisi = (kamar) => {
-    const status = String(kamar.status_kamar || "").toUpperCase();
-    return status === "TERISI" || (kamar.penghuni && kamar.penghuni.length > 0);
-  };
-
-  const formatTanggal = (val) => {
-    if (!val) return "-";
-    return String(val).slice(0, 10);
+  const openRoomModal = (kamar) => {
+    const occ = getOccupantForRoom(kamar);
+    const roomFacilities = fasilitasList.filter(
+      (f) => String(f.id_kamar) === String(kamar.id_kamar ?? kamar.id)
+    );
+    setShowWali(false);
+    setModalKamar({
+      kamar,
+      gedung: selectedGedung,
+      occ,
+      facilities: roomFacilities,
+    });
   };
 
   return (
     <motion.div
+      className="kmr-page"
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25 }}
     >
+      {/* Hero Rata Kiri + Ringkasan Kapasitas/Terhuni/Sisa */}
+      <div className="kmr-hero mb-4">
+        <div className="d-flex flex-wrap justify-content-between align-items-center gap-3">
+          <div className="text-start">
+            <div className="kmr-hero-admin">
+              Admin : {currentUser?.nama || "ADMIN"}
+            </div>
+            <h3 className="fw-bold mb-1">Data Kamar per Gedung</h3>
+            <p className="kmr-hero-sub small mb-0">
+              Pilih blok gedung lalu klik Lihat Detail untuk memeriksa kamar
+              kosong maupun penghuni.
+            </p>
+          </div>
+
+          <div className="d-flex flex-wrap gap-2">
+            <div className="kmr-summary-box">
+              <div className="small opacity-75">Kapasitas</div>
+              <div className="fs-5 fw-bold">{globalStats.kapasitas}</div>
+            </div>
+            <div className="kmr-summary-box">
+              <div className="small opacity-75">Terhuni</div>
+              <div className="fs-5 fw-bold">{globalStats.terhuni}</div>
+            </div>
+            <div className="kmr-summary-box">
+              <div className="small opacity-75">Sisa</div>
+              <div className="fs-5 fw-bold">{globalStats.sisa}</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {alertMsg && (
-        <div className={`alert alert-${alertMsg.type} py-2 small mb-4`}>
+        <div className={`alert alert-${alertMsg.type} rounded-4 small mb-4`}>
           {alertMsg.text}
         </div>
       )}
 
       {!selectedGedung ? (
-        /* TAHAP 1: BLOK GEDUNG */
-        <div>
-          <div className="mb-4">
-            <h3 className="fw-bold mb-1">Data Kamar per Gedung</h3>
-            <p className="text-muted small mb-0">
-              Pilih blok gedung terlebih dahulu lalu klik{" "}
-              <strong>Lihat Detail</strong> untuk melihat informasi gedung,
-              fasilitas, harga, serta status kamar kosong dan terisi.
-            </p>
+        /* TAMPILAN 1: DAFTAR GEDUNG (MAKS 6 PER HALAMAN) */
+        <div className="kmr-card p-4">
+          <div className="kmr-toolbar mb-4">
+            <div className="kmr-search-wrap">
+              <input
+                type="text"
+                className="form-control kmr-input"
+                placeholder="Cari kode gedung atau lokasi..."
+                value={gedungSearch}
+                onChange={(e) => {
+                  setGedungSearch(e.target.value);
+                  setGedungPage(1);
+                }}
+              />
+            </div>
+            <div className="kmr-filter-wrap">
+              <select
+                className="form-select kmr-input"
+                value={gedungTipe}
+                onChange={(e) => {
+                  setGedungTipe(e.target.value);
+                  setGedungPage(1);
+                }}
+              >
+                <option value="ALL">Semua Tipe Gedung</option>
+                <option value="L">Gedung Putra (L)</option>
+                <option value="P">Gedung Putri (P)</option>
+              </select>
+            </div>
           </div>
 
-          {loadingGedung ? (
-            <div className="text-muted small">Memuat blok gedung...</div>
-          ) : gedungList.length === 0 ? (
-            <div className="alert alert-info">
-              Belum ada gedung terdaftar. Silakan buat gedung terlebih dahulu di
-              menu <strong>Gedung</strong>.
+          {loading ? (
+            <div className="text-muted small py-3">Memuat data gedung...</div>
+          ) : visibleGedung.length === 0 ? (
+            <div className="text-center text-muted small py-4">
+              Tidak ada gedung yang sesuai.
             </div>
           ) : (
-            <div className="row g-4">
-              {gedungList.map((gedung, idx) => (
-                <motion.div
-                  key={gedung.id_gedung}
-                  className="col-md-6 col-lg-4"
-                  initial={{ opacity: 0, y: 14 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.25, delay: idx * 0.04 }}
-                >
-                  <div className="card border-0 shadow-sm rounded-4 p-4 h-100 d-flex flex-column justify-content-between">
-                    <div>
-                      <div className="d-flex justify-content-between align-items-start gap-2 mb-2">
-                        <span className="badge bg-primary-subtle text-primary">
-                          {gedung.kategori_gedung === "P"
-                            ? "Gedung Putri (P)"
-                            : "Gedung Putra (L)"}
-                        </span>
-                        <span className="small text-muted fw-semibold">
-                          {gedung.kapasitas_kamar} Kamar
-                        </span>
-                      </div>
+            <>
+              <div className="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-3">
+                {visibleGedung.map((g) => {
+                  const isPutri = g.kategori_gedung === "P";
+                  return (
+                    <div key={g.id_gedung ?? g.id} className="col">
+                      <div
+                        className={`kmr-gedung-tile ${
+                          isPutri ? "is-putri" : ""
+                        }`}
+                      >
+                        <div>
+                          <span
+                            className={`badge rounded-pill mb-3 ${
+                              isPutri
+                                ? "bg-danger-subtle text-danger"
+                                : "bg-primary-subtle text-primary"
+                            }`}
+                          >
+                            {isPutri ? "Gedung Putri (P)" : "Gedung Putra (L)"}
+                          </span>
 
-                      <h5 className="fw-bold mb-1">{gedung.kode_gedung}</h5>
-                      <p className="text-muted small mb-3">
-                        {gedung.alamat || "Alamat belum diisi"}
-                      </p>
+                          <h5 className="fw-bold text-dark mb-1">
+                            {g.kode_gedung}
+                          </h5>
+                          <div className="text-muted small mb-3">
+                            {g.alamat || "-"}
+                          </div>
+                          <div className="fw-bold text-primary fs-6 mb-4">
+                            Rp {Number(g.tarif || 0).toLocaleString("id-ID")}
+                          </div>
+                        </div>
 
-                      <div className="fw-bold text-primary mb-3">
-                        Rp {Number(gedung.tarif || 0).toLocaleString("id-ID")}
+                        <button
+                          type="button"
+                          className="btn kmr-btn-primary w-100"
+                          onClick={() => {
+                            setSelectedGedung(g);
+                            setKamarSearch("");
+                            setKamarStatusFilter("ALL");
+                            setKamarPage(1);
+                          }}
+                        >
+                          Lihat Detail
+                        </button>
                       </div>
                     </div>
+                  );
+                })}
+              </div>
 
-                    <button
-                      type="button"
-                      className="btn btn-primary w-100"
-                      onClick={() => handleLihatDetailGedung(gedung)}
-                    >
-                      Lihat Detail
-                    </button>
-                  </div>
-                </motion.div>
-              ))}
-            </div>
+              {renderPagination(curGedungPage, totalGedungPages, setGedungPage)}
+            </>
           )}
         </div>
       ) : (
-        /* TAHAP 2: RINGKASAN ATAS + DAFTAR SELURUH KAMAR (KOSONG & TERISI) + POP-UP */
-        <div>
-          <button
-            type="button"
-            className="btn btn-sm btn-outline-primary mb-3"
-            onClick={handleKembaliKeBlok}
-          >
-            ← Kembali ke Blok Gedung
-          </button>
-
-          {/* Bagian Atas: Deskripsi, Fasilitas, dan Harga */}
-          <div className="card border-0 shadow-sm rounded-4 p-4 mb-4">
-            <div className="d-flex flex-wrap justify-content-between align-items-start gap-3">
+        /* TAMPILAN 2: DETAIL GEDUNG & DAFTAR KAMAR (MAKS 6 PER HALAMAN) */
+        <>
+          <div className="kmr-detail-banner mb-4">
+            <div className="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
               <div>
-                <span className="badge bg-primary-subtle text-primary mb-2">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-light fw-semibold mb-3"
+                  onClick={() => setSelectedGedung(null)}
+                >
+                  ← Kembali ke Daftar Gedung
+                </button>
+
+                <div className="small opacity-90 mb-1">
                   {selectedGedung.kategori_gedung === "P"
                     ? "Gedung Putri (P)"
                     : "Gedung Putra (L)"}{" "}
                   • Kapasitas {selectedGedung.kapasitas_kamar} Kamar
-                </span>
+                </div>
                 <h3 className="fw-bold mb-1">
                   Gedung {selectedGedung.kode_gedung}
                 </h3>
-                <p className="text-muted mb-2">
-                  {selectedGedung.alamat || "Deskripsi / lokasi gedung belum diisi."}
-                </p>
+                <div className="small opacity-85">
+                  {selectedGedung.alamat || "-"}
+                </div>
               </div>
 
               <div className="text-md-end">
-                <div className="small text-muted">Harga / Tarif Hunian</div>
-                <div className="fs-4 fw-bold text-primary">
+                <div className="small opacity-85">Harga / Tarif Hunian</div>
+                <div className="fs-3 fw-bold">
                   Rp {Number(selectedGedung.tarif || 0).toLocaleString("id-ID")}
                 </div>
               </div>
             </div>
 
-            <div className="border-top pt-3 mt-2">
-              <div className="small fw-semibold mb-2">Fasilitas Kamar di Gedung Ini</div>
-              {fasilitasGedungSummary.length > 0 ? (
+            <div className="border-top border-white border-opacity-25 pt-3">
+              <div className="small fw-semibold mb-2">
+                Fasilitas Kamar di Gedung Ini
+              </div>
+              {fasilitasInSelectedGedung.length === 0 ? (
+                <div className="small opacity-75">
+                  Belum ada data fasilitas terdaftar.
+                </div>
+              ) : (
                 <div className="d-flex flex-wrap gap-2">
-                  {fasilitasGedungSummary.map((namaFas) => (
-                    <span
-                      key={namaFas}
-                      className="badge bg-primary-subtle text-primary px-3 py-2"
-                    >
+                  {fasilitasInSelectedGedung.map((namaFas) => (
+                    <span key={namaFas} className="kmr-fas-chip">
                       {namaFas}
                     </span>
                   ))}
-                </div>
-              ) : (
-                <div className="text-muted small">
-                  Belum ada fasilitas tercatat untuk kamar di gedung ini.
                 </div>
               )}
             </div>
           </div>
 
-          <h5 className="fw-bold mb-3">
-            Daftar Seluruh Kamar ({kamarDetailList.length} Kamar)
-          </h5>
-
-          {loadingDetail ? (
-            <div className="text-muted small">Memuat daftar kamar...</div>
-          ) : kamarDetailList.length === 0 ? (
-            <div className="alert alert-info">
-              Belum ada data kamar pada gedung{" "}
-              <strong>{selectedGedung.kode_gedung}</strong>.
+          <div className="kmr-card p-4">
+            <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+              <h5 className="fw-bold mb-0">
+                Daftar Kamar ({roomsInSelectedGedung.length} Kamar)
+              </h5>
             </div>
-          ) : (
-            <div className="row g-3">
-              {kamarDetailList.map((kamar) => {
-                const terisi = isKamarTerisi(kamar);
-                const penghuniUtama = (kamar.penghuni || [])[0];
 
-                return (
-                  <div key={kamar.id_kamar} className="col-md-6 col-lg-4">
-                    <div className="card border-0 shadow-sm rounded-4 p-4 h-100 d-flex flex-column justify-content-between">
-                      <div>
-                        <div className="d-flex justify-content-between align-items-center mb-2">
-                          <h6 className="fw-bold mb-0">Kamar {kamar.no_kamar}</h6>
-                          <span
-                            className={`badge ${
-                              terisi
-                                ? "bg-primary text-white"
-                                : "bg-success-subtle text-success"
-                            }`}
-                          >
-                            {terisi ? "TERISI" : "KOSONG"}
-                          </span>
-                        </div>
+            <div className="kmr-toolbar mb-4">
+              <div className="kmr-search-wrap">
+                <input
+                  type="text"
+                  className="form-control kmr-input"
+                  placeholder="Cari nomor kamar, nama penghuni, atau NIM..."
+                  value={kamarSearch}
+                  onChange={(e) => {
+                    setKamarSearch(e.target.value);
+                    setKamarPage(1);
+                  }}
+                />
+              </div>
 
-                        <div className="small text-muted mb-2">
-                          Harga:{" "}
-                          <strong className="text-dark">
-                            Rp{" "}
-                            {Number(
-                              kamar.tarif ?? selectedGedung.tarif ?? 0
-                            ).toLocaleString("id-ID")}
-                          </strong>
-                        </div>
+              <div className="kmr-filter-wrap">
+                <select
+                  className="form-select kmr-input"
+                  value={kamarStatusFilter}
+                  onChange={(e) => {
+                    setKamarStatusFilter(e.target.value);
+                    setKamarPage(1);
+                  }}
+                >
+                  <option value="ALL">Semua Status</option>
+                  <option value="TERISI">Sudah Diisi (TERISI)</option>
+                  <option value="KOSONG">Belum Diisi (KOSONG)</option>
+                </select>
+              </div>
+            </div>
 
-                        {terisi && penghuniUtama ? (
-                          <div className="small mb-2 p-2 rounded-3 bg-light">
-                            <div className="fw-bold text-dark">
-                              {penghuniUtama.nama_mahasiswa} ({penghuniUtama.nim})
-                            </div>
-                            <div className="mt-1">
-                              Semester:{" "}
+            {visibleRooms.length === 0 ? (
+              <div className="text-center text-muted small py-4">
+                Tidak ada kamar yang sesuai dengan pencarian/filter.
+              </div>
+            ) : (
+              <>
+                <div className="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-3">
+                  {visibleRooms.map((km) => {
+                    const st = String(km.status_kamar || "KOSONG").toUpperCase();
+                    const isTerisi = st === "TERISI";
+                    const occ = isTerisi ? getOccupantForRoom(km) : null;
+
+                    return (
+                      <div key={km.id_kamar ?? km.id} className="col">
+                        <div
+                          className={`kmr-room-card ${
+                            isTerisi ? "is-terisi" : ""
+                          }`}
+                        >
+                          <div>
+                            <div className="d-flex justify-content-between align-items-center gap-2 mb-3">
+                              <div>
+                                <div className="fw-bold text-dark fs-6">
+                                  Kamar {km.no_kamar}
+                                </div>
+                                <div className="text-muted small">
+                                  Gedung {selectedGedung.kode_gedung}
+                                </div>
+                              </div>
+
                               <span
-                                className={`badge ${
-                                  penghuniUtama.melebihi_batas_semester
-                                    ? "bg-danger"
-                                    : "bg-info text-dark"
+                                className={`badge rounded-pill px-3 py-2 ${
+                                  isTerisi
+                                    ? "bg-primary-subtle text-primary"
+                                    : "bg-success-subtle text-success"
                                 }`}
                               >
-                                Semester {penghuniUtama.semester ?? "-"}
+                                {isTerisi ? "TERISI" : "KOSONG"}
                               </span>
                             </div>
-                            {penghuniUtama.melebihi_batas_semester && (
-                              <div className="text-danger fw-semibold mt-1">
-                                Melebihi batas (Semester 4+ tidak boleh tinggal di asrama)
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <div className="small text-muted mb-2">
-                            Pemilik / Penghuni: Belum dipesan (Kosong)
-                          </div>
-                        )}
 
-                        <div className="small text-muted">
-                          Fasilitas:{" "}
-                          {kamar.fasilitas && kamar.fasilitas.length > 0
-                            ? kamar.fasilitas.map((f) => f.nama_fasilitas).join(", ")
-                            : "-"}
+                            {isTerisi ? (
+                              <div className="kmr-occupant-box mb-3 small">
+                                <div className="fw-bold text-dark">
+                                  {occ?.mhs?.nama || "Penghuni Terdaftar"}
+                                </div>
+                                <div className="text-muted">
+                                  NIM: {occ?.mhs?.nim || "-"}
+                                </div>
+                                <div className="mt-1">
+                                  <span className="badge bg-info-subtle text-info-emphasis">
+                                    Semester{" "}
+                                    {hitungSemester(occ?.mhs?.tahun_masuk)}
+                                  </span>
+                                </div>
+                              </div>
+                            ) : null}
+                          </div>
+
+                          <button
+                            type="button"
+                            className="btn kmr-btn-primary w-100"
+                            onClick={() => openRoomModal(km)}
+                          >
+                            {isTerisi
+                              ? "Lihat Data Penghuni & Status"
+                              : "Lihat Status Kosong"}
+                          </button>
                         </div>
                       </div>
+                    );
+                  })}
+                </div>
 
-                      <button
-                        type="button"
-                        className={`btn btn-sm mt-3 w-100 ${
-                          terisi ? "btn-outline-primary" : "btn-primary"
-                        }`}
-                        onClick={() => setPopupKamar(kamar)}
-                      >
-                        {terisi ? "Lihat Data Penghuni & Status" : "Lihat Status Kosong"}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+                {renderPagination(curKamarPage, totalKamarPages, setKamarPage)}
+              </>
+            )}
+          </div>
+        </>
       )}
 
-      {/* POP-UP MODAL STATUS KAMAR (KOSONG / TERISI + DATA DIRI PENGHUNI + SEMESTER) */}
+      {/* Modal Detail Kamar / Penghuni / Status */}
       <AnimatePresence>
-        {popupKamar && (
+        {modalKamar && (
           <motion.div
-            className="position-fixed top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center p-3"
-            style={{ backgroundColor: "rgba(7, 25, 55, 0.55)", zIndex: 1050 }}
+            className="kmr-backdrop"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={() => setPopupKamar(null)}
+            onClick={() => setModalKamar(null)}
           >
             <motion.div
-              className="bg-white rounded-4 shadow-lg p-4 w-100"
-              style={{ maxWidth: "520px", maxHeight: "90vh", overflowY: "auto" }}
-              initial={{ opacity: 0, scale: 0.9, y: 16 }}
+              className="kmr-modal"
+              initial={{ opacity: 0, scale: 0.95, y: 14 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.92, y: 12 }}
+              exit={{ opacity: 0, scale: 0.95, y: 14 }}
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="d-flex justify-content-between align-items-center mb-3">
-                <h5 className="fw-bold mb-0">Kamar {popupKamar.no_kamar}</h5>
-                <span
-                  className={`badge ${
-                    isKamarTerisi(popupKamar)
-                      ? "bg-primary text-white"
-                      : "bg-success-subtle text-success"
-                  }`}
-                >
-                  {isKamarTerisi(popupKamar) ? "TERISI" : "KOSONG"}
-                </span>
-              </div>
-
-              <div className="bg-light rounded-3 p-3 mb-3 small">
+              <div className="kmr-modal-head">
                 <div>
-                  <strong>Gedung:</strong> {selectedGedung?.kode_gedung}
+                  <h6 className="fw-bold mb-0">
+                    Kamar {modalKamar.kamar.no_kamar} • Gedung{" "}
+                    {modalKamar.gedung?.kode_gedung}
+                  </h6>
+                  <div className="small opacity-85">
+                    Status:{" "}
+                    {String(modalKamar.kamar.status_kamar || "KOSONG").toUpperCase()}
+                  </div>
                 </div>
-                <div className="mt-1">
-                  <strong>Harga:</strong> Rp{" "}
-                  {Number(
-                    popupKamar.tarif ?? selectedGedung?.tarif ?? 0
-                  ).toLocaleString("id-ID")}
-                </div>
-                <div className="mt-1">
-                  <strong>Status Kamar:</strong>{" "}
-                  {isKamarTerisi(popupKamar) ? "Sudah Terisi" : "Kosong (Tersedia)"}
-                </div>
+                <button
+                  type="button"
+                  className="btn-close btn-close-white"
+                  onClick={() => setModalKamar(null)}
+                />
               </div>
 
-              {/* Data Diri Penghuni Jika Terisi */}
-              {isKamarTerisi(popupKamar) && popupKamar.penghuni?.length > 0 ? (
-                <div className="mb-3">
-                  <div className="small fw-bold mb-2">Data Diri Penghuni Kamar</div>
-                  {popupKamar.penghuni.map((p) => (
-                    <div
-                      key={p.id_pemesanan}
-                      className="border rounded-3 p-3 small mb-2"
-                    >
-                      <div className="d-flex justify-content-between align-items-center mb-2">
-                        <span className="fw-bold fs-6 text-dark">
-                          {p.nama_mahasiswa}
-                        </span>
-                        <span
-                          className={`badge ${
-                            p.melebihi_batas_semester
-                              ? "bg-danger"
-                              : "bg-primary-subtle text-primary"
-                          }`}
-                        >
-                          Semester {p.semester ?? "-"}
-                        </span>
-                      </div>
+              <div className="p-4 small">
+                <div className="row g-3 mb-3">
+                  <div className="col-sm-6">
+                    <div className="kmr-info-box">
+                      <div className="text-muted">Gedung &amp; Tipe</div>
+                      <strong className="text-dark">
+                        {modalKamar.gedung?.kode_gedung} (
+                        {modalKamar.gedung?.kategori_gedung === "P"
+                          ? "Putri"
+                          : "Putra"}
+                        )
+                      </strong>
+                    </div>
+                  </div>
+                  <div className="col-sm-6">
+                    <div className="kmr-info-box">
+                      <div className="text-muted">Tarif Hunian</div>
+                      <strong className="text-primary">
+                        Rp{" "}
+                        {Number(modalKamar.gedung?.tarif || 0).toLocaleString(
+                          "id-ID"
+                        )}
+                      </strong>
+                    </div>
+                  </div>
+                  <div className="col-12">
+                    <div className="kmr-info-box">
+                      <div className="text-muted">Alamat Gedung</div>
+                      <strong className="text-dark">
+                        {modalKamar.gedung?.alamat || "-"}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
 
-                      {p.melebihi_batas_semester && (
-                        <div className="alert alert-danger py-2 px-3 small mb-2">
-                          <strong>Peringatan Kebijakan Asrama:</strong> Mahasiswa ini
-                          sudah berada di <strong>Semester {p.semester}</strong>{" "}
-                          (Semester 4 ke atas tidak diperbolehkan tinggal di asrama).
-                        </div>
-                      )}
+                {String(modalKamar.kamar.status_kamar || "").toUpperCase() ===
+                  "TERISI" && modalKamar.occ ? (
+                  <div className="kmr-info-box mb-3">
+                    <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                      <div className="fw-bold text-dark">Data Penghuni</div>
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-primary rounded-3"
+                        onClick={() => setShowWali((prev) => !prev)}
+                      >
+                        {showWali ? "Sembunyikan Data Wali" : "Lihat Data Wali"}
+                      </button>
+                    </div>
 
-                      <div><strong>NIM:</strong> {p.nim}</div>
-                      <div><strong>Tahun Masuk:</strong> {p.tahun_masuk || "-"}</div>
-                      <div>
-                        <strong>Jenis Kelamin:</strong>{" "}
-                        {p.jenis_kelamin === "P" ? "Perempuan" : "Laki-laki"}
+                    <div className="row g-2">
+                      <div className="col-sm-6">
+                        <div className="text-muted">Nama</div>
+                        <strong>{modalKamar.occ.mhs?.nama || "-"}</strong>
                       </div>
-                      <div>
-                        <strong>Tanggal Lahir:</strong>{" "}
-                        {formatTanggal(p.tanggal_lahir)}
+                      <div className="col-sm-6">
+                        <div className="text-muted">NIM</div>
+                        <strong>{modalKamar.occ.mhs?.nim || "-"}</strong>
                       </div>
-                      <div><strong>Email:</strong> {p.email_mahasiswa || "-"}</div>
-                      <div><strong>No. HP:</strong> {p.no_hp_mahasiswa || "-"}</div>
-                      <div><strong>Alamat:</strong> {p.alamat_mahasiswa || "-"}</div>
-                      <div>
-                        <strong>Wali:</strong> {p.nama_wali || "-"} (
-                        {p.no_hp_wali || "-"})
+                      <div className="col-sm-6">
+                        <div className="text-muted">Tahun Masuk</div>
+                        <strong>
+                          {extractYearOnly(modalKamar.occ.mhs?.tahun_masuk)}
+                        </strong>
                       </div>
-                      <div className="mt-1 pt-2 border-top">
-                        <strong>Periode Hunian:</strong>{" "}
-                        {formatTanggal(p.tanggal_mulai)} s/d{" "}
-                        {formatTanggal(p.tanggal_selesai)} ({p.status_pemesanan})
+                      <div className="col-sm-6">
+                        <div className="text-muted">Semester</div>
+                        <strong>
+                          Semester{" "}
+                          {hitungSemester(modalKamar.occ.mhs?.tahun_masuk)}
+                        </strong>
                       </div>
                     </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="alert alert-success py-2 small mb-3">
-                  Kamar ini saat ini <strong>KOSONG</strong> dan siap dipesan oleh
-                  mahasiswa.
-                </div>
-              )}
 
-              <div className="mb-4">
-                <div className="small fw-semibold mb-2">Fasilitas Kamar</div>
-                {popupKamar.fasilitas && popupKamar.fasilitas.length > 0 ? (
-                  <div className="d-flex flex-wrap gap-2">
-                    {popupKamar.fasilitas.map((f) => (
-                      <span
-                        key={f.id_fasilitas}
-                        className="badge bg-primary-subtle text-primary"
-                      >
-                        {f.nama_fasilitas} • {f.status_kondisi}
-                      </span>
-                    ))}
+                    {showWali && (
+                      <div className="kmr-wali-box mt-3">
+                        <div className="fw-bold text-primary mb-1">
+                          Informasi Wali
+                        </div>
+                        <div>
+                          Nama Wali:{" "}
+                          <strong>
+                            {modalKamar.occ.mhs?.nama_wali || "-"}
+                          </strong>
+                        </div>
+                        <div>
+                          No. HP / WA Wali:{" "}
+                          <strong>
+                            {modalKamar.occ.mhs?.no_hp_wali || "-"}
+                          </strong>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                ) : (
-                  <div className="text-muted small">Tidak ada data fasilitas.</div>
-                )}
+                ) : null}
+
+                <div className="kmr-info-box">
+                  <div className="fw-bold text-dark mb-2">Fasilitas Kamar</div>
+                  {modalKamar.facilities.length === 0 ? (
+                    <div className="text-muted">
+                      Mengikuti fasilitas standar gedung.
+                    </div>
+                  ) : (
+                    <div className="d-flex flex-wrap gap-2">
+                      {modalKamar.facilities.map((f) => (
+                        <span
+                          key={f.id_fasilitas ?? f.id}
+                          className="kmr-fas-chip"
+                        >
+                          {f.nama_fasilitas} • {f.status_kondisi || "BAIK"}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
 
-              <button
-                type="button"
-                className="btn btn-primary w-100"
-                onClick={() => setPopupKamar(null)}
-              >
-                Tutup
-              </button>
+              <div className="kmr-modal-foot">
+                <button
+                  type="button"
+                  className="btn kmr-btn-primary px-4"
+                  onClick={() => setModalKamar(null)}
+                >
+                  Tutup
+                </button>
+              </div>
             </motion.div>
           </motion.div>
         )}

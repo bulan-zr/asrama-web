@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { useNavigate } from "react-router-dom";
 import "./PemesananMahasiswa.css";
@@ -43,6 +43,11 @@ function PemesananMahasiswa() {
     d.setMonth(d.getMonth() + 6);
     return d.toISOString().slice(0, 10);
   });
+  const [batasWaktuBayar, setBatasWaktuBayar] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 3);
+    return d.toISOString().slice(0, 10);
+  });
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -50,8 +55,32 @@ function PemesananMahasiswa() {
 
   const authHeaders = {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${getToken()}`,
+    ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}),
   };
+
+  const todayFormatted = useMemo(
+    () =>
+      new Date().toLocaleDateString("id-ID", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      }),
+    []
+  );
+
+  const getGedungId = (g) => String(g?.id_gedung ?? g?.id ?? "");
+  const getKamarId = (k) => String(k?.id_kamar ?? k?.id ?? "");
+  const getTarif = (obj, fallback = null) =>
+    Number(
+      obj?.tarif ??
+        obj?.tarif_kamar ??
+        obj?.harga_bulanan ??
+        fallback?.tarif ??
+        fallback?.tarif_kamar ??
+        fallback?.harga_bulanan ??
+        0
+    );
 
   const formatTanggalIndo = (raw) => {
     if (!raw) return "-";
@@ -179,7 +208,7 @@ function PemesananMahasiswa() {
   const semesterMhs = hitungSemester(profilMhs);
 
   const isSemesterBelumTerisi = semesterMhs === null;
-  const isTerblokirSemester = semesterMhs !== null && semesterMhs >= 4;
+  const isTerblokirSemester = semesterMhs !== null && semesterMhs >= 5;
   const bisaPesan =
     Boolean(genderMhs) && !isSemesterBelumTerisi && !isTerblokirSemester;
 
@@ -274,10 +303,10 @@ function PemesananMahasiswa() {
 
       if (filteredG.length > 0) {
         const stillValid = filteredG.some(
-          (g) => String(g.id_gedung) === String(selectedGedungId)
+          (g) => getGedungId(g) === String(selectedGedungId)
         );
         if (!stillValid) {
-          setSelectedGedungId(String(filteredG[0].id_gedung));
+          setSelectedGedungId(getGedungId(filteredG[0]));
         }
       } else {
         setSelectedGedungId("");
@@ -315,18 +344,18 @@ function PemesananMahasiswa() {
     Boolean(latestOrder) && !isDibatalkan && !isMenungguAcc;
 
   const kamarPesanan = latestOrder
-    ? kamarList.find((k) => String(k.id_kamar) === String(latestOrder.id_kamar))
+    ? kamarList.find((k) => getKamarId(k) === String(latestOrder.id_kamar))
     : null;
 
   const gedungPesanan = kamarPesanan
     ? gedungList.find(
-        (g) => String(g.id_gedung) === String(kamarPesanan.id_gedung)
+        (g) => getGedungId(g) === String(kamarPesanan.id_gedung)
       )
     : null;
 
   const fasilitasKamarPesanan = kamarPesanan
     ? fasilitasList.filter(
-        (f) => String(f.id_kamar) === String(kamarPesanan.id_kamar)
+        (f) => String(f.id_kamar) === getKamarId(kamarPesanan)
       )
     : [];
 
@@ -337,19 +366,17 @@ function PemesananMahasiswa() {
   });
 
   const selectedGedungObj = gedungSesuaiGender.find(
-    (g) => String(g.id_gedung) === String(selectedGedungId)
+    (g) => getGedungId(g) === String(selectedGedungId)
   );
   const selectedKamarObj = kamarList.find(
-    (k) => String(k.id_kamar) === String(selectedKamarId)
+    (k) => getKamarId(k) === String(selectedKamarId)
   );
 
   const fasilitasKamarTerpilih = fasilitasList.filter(
     (f) => String(f.id_kamar) === String(selectedKamarId)
   );
 
-  const tarifKamar = Number(
-    selectedKamarObj?.tarif ?? selectedGedungObj?.tarif ?? 0
-  );
+  const tarifKamar = getTarif(selectedKamarObj, selectedGedungObj);
 
   const handlePesanKamar = async (e) => {
     e.preventDefault();
@@ -359,7 +386,7 @@ function PemesananMahasiswa() {
       setAlertMsg({
         type: "danger",
         text: isTerblokirSemester
-          ? "Mahasiswa semester 4 ke atas tidak diperbolehkan memesan kamar asrama."
+          ? "Mahasiswa semester 5 ke atas tidak diperbolehkan memesan kamar asrama."
           : "Lengkapi data jenis kelamin dan tahun masuk terlebih dahulu.",
       });
       return;
@@ -373,15 +400,24 @@ function PemesananMahasiswa() {
       return;
     }
 
+    if (!batasWaktuBayar) {
+      setAlertMsg({
+        type: "danger",
+        text: "Batas waktu bayar wajib diisi.",
+      });
+      return;
+    }
+
     setSubmitting(true);
     try {
+      const batasDatetime = `${batasWaktuBayar} 23:59:59`;
       const payload = {
         nim: profilMhs.nim,
         id_kamar: Number(selectedKamarId),
         tanggal_mulai: tanggalMulai,
         tanggal_selesai: tanggalSelesai,
-        status_pemesanan: "MENUNGGU_PEMBAYARAN",
-        total_bayar: tarifKamar,
+        batas_waktu_bayar: batasDatetime,
+        status_pemesanan: "TERJADWAL",
       };
 
       const res = await fetch(PEMESANAN_API, {
@@ -389,7 +425,7 @@ function PemesananMahasiswa() {
         headers: authHeaders,
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
         throw new Error(
@@ -400,7 +436,7 @@ function PemesananMahasiswa() {
       setSelectedKamarId("");
       setAlertMsg({
         type: "success",
-        text: "Pengajuan pemesanan berhasil dikirim dan sedang menunggu konfirmasi / ACC admin.",
+        text: "Pengajuan pemesanan berhasil dikirim dan masuk ke daftar ACC admin. Setelah di-ACC, Anda dapat melanjutkan ke pembayaran.",
       });
       await fetchAll();
     } catch (err) {
@@ -420,33 +456,37 @@ function PemesananMahasiswa() {
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25 }}
     >
-      {/* Header Berwarna */}
+      {/* Header Berwarna (tanpa badge Portal Hunian AsramaKu + ada tanggal hari ini) */}
       <div className="mhs-page-header mb-4">
         <div className="d-flex flex-wrap justify-content-between align-items-center gap-3">
           <div>
-            <span className="badge bg-white text-dark fw-semibold mb-2">
-              Portal Hunian AsramaKu
-            </span>
             <h3 className="fw-bold mb-1">Pemesanan Kamar Asrama</h3>
             <p className="text-muted-light small mb-0">
               Gedung dikunci sesuai jenis kelamin • 1 semester = 6 bulan •
-              Batas maksimal semester 3
+              Batas layak: semester 1–4
             </p>
           </div>
 
-          {!genderMhs || isSemesterBelumTerisi ? (
-            <span className="badge bg-warning text-dark px-3 py-2 rounded-pill">
-              Data Belum Lengkap
-            </span>
-          ) : isTerblokirSemester ? (
-            <span className="badge bg-danger px-3 py-2 rounded-pill">
-              Tidak Layak (Semester 4+)
-            </span>
-          ) : (
-            <span className="badge bg-success px-3 py-2 rounded-pill">
-              Layak • Semester {semesterMhs} &lt; 4
-            </span>
-          )}
+          <div className="d-flex flex-wrap align-items-center gap-2">
+            {!genderMhs || isSemesterBelumTerisi ? (
+              <span className="badge bg-warning text-dark px-3 py-2 rounded-pill">
+                Data Belum Lengkap
+              </span>
+            ) : isTerblokirSemester ? (
+              <span className="badge bg-danger px-3 py-2 rounded-pill">
+                Tidak Layak (Semester 5+)
+              </span>
+            ) : (
+              <span className="badge bg-success px-3 py-2 rounded-pill">
+                Layak • Semester {semesterMhs} &lt;= 4
+              </span>
+            )}
+
+            <div className="mhs-date-pill">
+              <div className="small opacity-75">Hari Ini</div>
+              <div className="fw-semibold small">{todayFormatted}</div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -522,8 +562,8 @@ function PemesananMahasiswa() {
               </div>
               <div className="mhs-tile-sub">
                 {isTerblokirSemester
-                  ? "Batas semester 3 terlewati"
-                  : "Memenuhi batas maks. semester 3"}
+                  ? "Batas semester 4 terlewati"
+                  : "Memenuhi batas maks. semester 4"}
               </div>
             </div>
           </div>
@@ -533,7 +573,7 @@ function PemesananMahasiswa() {
       {isTerblokirSemester && (
         <div className="alert alert-danger rounded-4 small mb-4">
           Anda berada di <strong>Semester {semesterMhs}</strong>. Mahasiswa
-          semester 4 ke atas tidak dapat mengajukan pemesanan kamar asrama.
+          semester 5 ke atas tidak dapat mengajukan pemesanan kamar asrama.
         </div>
       )}
 
@@ -548,21 +588,20 @@ function PemesananMahasiswa() {
           Memuat data pemesanan kamar...
         </div>
       ) : isSudahDiAcc ? (
-        /* KONDISI 1: SUDAH DI-ACC ADMIN -> DETAIL LENGKAP KAMAR */
-        <div className="mhs-surface-card p-4 p-md-5 mb-4">
+        <div className="mhs-surface-card mhs-approved-room p-4 p-md-5 mb-4">
           <div className="mhs-approved-banner mb-4">
             <div className="d-flex flex-wrap justify-content-between align-items-center gap-3">
               <div>
                 <span className="badge bg-white text-success fw-bold mb-2">
-                  DISETUJUI / AKTIF
+                  SUDAH DI-ACC ADMIN
                 </span>
                 <h4 className="fw-bold mb-1">
                   Kamar {kamarPesanan?.no_kamar || `#${latestOrder.id_kamar}`}{" "}
                   — Gedung {gedungPesanan?.kode_gedung || "-"}
                 </h4>
                 <div className="small opacity-90">
-                  Hunian Anda sudah terverifikasi. Berikut rincian kamar,
-                  lokasi, dan fasilitas yang tersedia.
+                  Pengajuan Anda telah disetujui admin. Silakan lanjutkan ke
+                  halaman Pembayaran Saya untuk menyelesaikan pembayaran.
                 </div>
               </div>
 
@@ -576,7 +615,7 @@ function PemesananMahasiswa() {
                     })
                   }
                 >
-                  Pembayaran Saya
+                  Lanjut ke Pembayaran →
                 </button>
                 <button
                   type="button"
@@ -635,8 +674,7 @@ function PemesananMahasiswa() {
                 <div className="mhs-tile-value text-primary">
                   {formatRupiah(
                     latestOrder.total_bayar ??
-                      kamarPesanan?.tarif ??
-                      gedungPesanan?.tarif
+                      getTarif(kamarPesanan, gedungPesanan)
                   )}
                 </div>
                 <div className="mhs-tile-sub">Status: {latestStatus}</div>
@@ -644,7 +682,7 @@ function PemesananMahasiswa() {
             </div>
           </div>
 
-          <div className="mhs-spec-box">
+          <div className="mhs-spec-box mhs-approved-facilities">
             <div className="mhs-tile-label mb-2">
               Isi &amp; Fasilitas Kamar
             </div>
@@ -669,7 +707,6 @@ function PemesananMahasiswa() {
           </div>
         </div>
       ) : isMenungguAcc ? (
-        /* KONDISI 2: MASIH MENUNGGU ACC ADMIN */
         <div className="mhs-surface-card p-4 p-md-5 mb-4">
           <div className="mhs-pending-banner mb-4">
             <div className="d-flex flex-wrap justify-content-between align-items-center gap-3">
@@ -681,21 +718,17 @@ function PemesananMahasiswa() {
                   Pengajuan Kamar Sedang Menunggu Persetujuan Admin
                 </h4>
                 <div className="small opacity-90">
-                  Data pemesanan Anda sudah masuk ke sistem. Silakan tunggu
-                  verifikasi/ACC dari admin atau cek status pembayaran.
+                  Pengajuan Anda sudah masuk ke sistem admin. Pembayaran dapat
+                  dilakukan setelah pemesanan di-ACC oleh admin.
                 </div>
               </div>
 
               <button
                 type="button"
                 className="btn btn-light btn-sm fw-semibold text-dark"
-                onClick={() =>
-                  navigate("/mahasiswa/pembayaran", {
-                    state: { pemesanan: latestOrder },
-                  })
-                }
+                onClick={() => navigate("/mahasiswa/pembayaran")}
               >
-                Buka Pembayaran Saya
+                Cek Pembayaran Saya
               </button>
             </div>
           </div>
@@ -730,8 +763,7 @@ function PemesananMahasiswa() {
                 <div className="mhs-tile-value text-primary">
                   {formatRupiah(
                     latestOrder.total_bayar ??
-                      kamarPesanan?.tarif ??
-                      gedungPesanan?.tarif
+                      getTarif(kamarPesanan, gedungPesanan)
                   )}
                 </div>
                 <div className="mhs-tile-sub">Per siklus 6 bulan</div>
@@ -742,7 +774,7 @@ function PemesananMahasiswa() {
               <div className="mhs-spec-box">
                 <div className="mhs-tile-label">Status Pemesanan</div>
                 <div className="mhs-tile-value text-warning fs-6">
-                  MASIH MENUNGGU ACC
+                  MENUNGGU ACC
                 </div>
                 <div className="mhs-tile-sub">Status DB: {latestStatus}</div>
               </div>
@@ -750,10 +782,9 @@ function PemesananMahasiswa() {
           </div>
         </div>
       ) : (
-        /* KONDISI 3: BELUM PERNAH PESAN -> PILIH GEDUNG & KAMAR KOSONG */
-        <div className="row g-4">
+        <div className="row g-4 align-items-start">
           <div className="col-lg-7">
-            <div className="mhs-surface-card p-4 h-100">
+            <div className="mhs-surface-card p-4">
               <div className="d-flex justify-content-between align-items-center mb-3">
                 <h6 className="fw-bold mb-0">
                   1. Pilih Gedung{" "}
@@ -776,8 +807,8 @@ function PemesananMahasiswa() {
                 </div>
               ) : gedungSesuaiGender.length === 0 ? (
                 <div className="alert alert-info rounded-3 small mb-0">
-                  Belum ada gedung{" "}
-                  {genderMhs === "P" ? "Putri" : "Putra"} yang tersedia.
+                  Belum ada gedung {genderMhs === "P" ? "Putri" : "Putra"} yang
+                  tersedia.
                 </div>
               ) : (
                 <>
@@ -794,13 +825,16 @@ function PemesananMahasiswa() {
                         setSelectedKamarId("");
                       }}
                     >
-                      {gedungSesuaiGender.map((g) => (
-                        <option key={g.id_gedung} value={g.id_gedung}>
-                          Gedung {g.kode_gedung} (
-                          {genderMhs === "P" ? "Putri" : "Putra"}) —{" "}
-                          {formatRupiah(g.tarif)}
-                        </option>
-                      ))}
+                      {gedungSesuaiGender.map((g) => {
+                        const gid = getGedungId(g);
+                        return (
+                          <option key={gid} value={gid}>
+                            Gedung {g.kode_gedung} (
+                            {genderMhs === "P" ? "Putri" : "Putra"}) —{" "}
+                            {formatRupiah(getTarif(g))}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
 
@@ -811,21 +845,17 @@ function PemesananMahasiswa() {
                   ) : (
                     <div className="row row-cols-1 row-cols-sm-2 row-cols-md-3 g-2">
                       {kamarKosongDiGedung.map((km) => {
-                        const aktifDipilih =
-                          String(selectedKamarId) === String(km.id_kamar);
-                        const harga = Number(
-                          km.tarif ?? selectedGedungObj?.tarif ?? 0
-                        );
+                        const kid = getKamarId(km);
+                        const aktifDipilih = String(selectedKamarId) === kid;
+                        const harga = getTarif(km, selectedGedungObj);
                         return (
-                          <div key={km.id_kamar} className="col">
+                          <div key={kid} className="col">
                             <button
                               type="button"
                               className={`mhs-room-card ${
                                 aktifDipilih ? "is-selected" : ""
                               }`}
-                              onClick={() =>
-                                setSelectedKamarId(String(km.id_kamar))
-                              }
+                              onClick={() => setSelectedKamarId(kid)}
                             >
                               <div className="d-flex justify-content-between align-items-center mb-1">
                                 <span className="fw-bold text-dark">
@@ -850,7 +880,7 @@ function PemesananMahasiswa() {
           </div>
 
           <div className="col-lg-5">
-            <div className="mhs-surface-card p-4 h-100">
+            <div className="mhs-surface-card p-4">
               <h6 className="fw-bold mb-3">2. Detail Pilihan &amp; Ajukan</h6>
 
               {selectedKamarObj ? (
@@ -884,9 +914,9 @@ function PemesananMahasiswa() {
                   </div>
                 </div>
               ) : (
-                <div className="mhs-spec-box mb-3 d-flex align-items-center text-muted small">
-                  Pilih salah satu kamar kosong di sebelah kiri untuk melihat
-                  detail &amp; tarif.
+                <div className="mhs-spec-box mb-3 text-muted small">
+                  Klik salah satu kamar kosong di sebelah kiri untuk memilih
+                  kamar.
                 </div>
               )}
 
@@ -905,7 +935,7 @@ function PemesananMahasiswa() {
                   />
                 </div>
 
-                <div className="mb-4">
+                <div className="mb-3">
                   <label className="form-label small fw-semibold">
                     Tanggal Selesai
                   </label>
@@ -914,6 +944,20 @@ function PemesananMahasiswa() {
                     className="form-control rounded-3"
                     value={tanggalSelesai}
                     onChange={(e) => setTanggalSelesai(e.target.value)}
+                    disabled={!bisaPesan}
+                    required
+                  />
+                </div>
+
+                <div className="mb-4">
+                  <label className="form-label small fw-semibold">
+                    Batas Waktu Bayar
+                  </label>
+                  <input
+                    type="date"
+                    className="form-control rounded-3"
+                    value={batasWaktuBayar}
+                    onChange={(e) => setBatasWaktuBayar(e.target.value)}
                     disabled={!bisaPesan}
                     required
                   />

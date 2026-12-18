@@ -65,7 +65,7 @@ function DashboardMahasiswa() {
       return Math.max(1, Math.ceil((curBulan - masukBulan + 1) / 6));
     }
 
-    const match = str.match(/^(\d{4})/);
+    const match = str.match(/^(\d{5})/);
     if (match) {
       const thn = Number(match[1]);
       return Math.max(1, Math.ceil((curBulan - thn * 12) / 6));
@@ -455,7 +455,7 @@ function DashboardMahasiswa() {
                   </div>
                   <div className="text-muted">
                     Ketentuan hunian: 1 semester = 6 bulan, maksimal hingga
-                    semester 3.
+                    semester 4.
                   </div>
                 </div>
               </div>
@@ -477,7 +477,7 @@ function DashboardMahasiswa() {
                 Silakan pilih gedung sesuai kategori hunian Anda (
                 <strong>{labelGender}</strong>) dan tentukan kamar kosong yang
                 tersedia. Satu siklus hunian berlaku per 6 bulan (1 semester),
-                dengan ketentuan mahasiswa semester 4 ke atas tidak diperbolehkan
+                dengan ketentuan mahasiswa semester 5 ke atas tidak diperbolehkan
                 menghuni asrama.
               </p>
               <div className="d-flex flex-wrap gap-2">

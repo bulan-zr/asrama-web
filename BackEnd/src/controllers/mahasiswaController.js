@@ -102,6 +102,11 @@ const registerMahasiswa = (req, res) => {
     });
   }
 
+  const rawTahun = String(tahun_masuk).trim();
+  const tahunMasukDatetime = /^\d{4}$/.test(rawTahun)
+    ? `${rawTahun}-01-01 00:00:00`
+    : rawTahun;
+
   Mahasiswa.getMahasiswaByEmail(email, (errEmail, emailRows) => {
     if (errEmail) return res.status(500).json({ error: errEmail.message });
     if (emailRows && emailRows.length > 0) {
@@ -115,7 +120,7 @@ const registerMahasiswa = (req, res) => {
         password,
         tanggal_lahir,
         jenis_kelamin,
-        tahun_masuk: Number(tahun_masuk),
+        tahun_masuk: tahunMasukDatetime,
         alamat,
         no_hp,
         email,

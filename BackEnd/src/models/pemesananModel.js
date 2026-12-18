@@ -1,15 +1,30 @@
 const db = require('./db');
 
+const MAX_SEMESTER = 4;
+
+const hitungSemester = (tahunMasuk) => {
+  if (!tahunMasuk) return null;
+  const match = String(tahunMasuk).trim().match(/^(\d{4})/);
+  const thn = match ? Number(match[1]) : new Date(tahunMasuk).getFullYear();
+  if (!thn || Number.isNaN(thn)) return null;
+
+  const now = new Date();
+  const selisihBulan = (now.getFullYear() - thn) * 12 + (now.getMonth() + 1);
+  return Math.max(1, Math.ceil(selisihBulan / 6));
+};
+
 const checkKamarAndMahasiswa = (idKamar, nim, callback) => {
   const qKamar = `SELECT id_kamar, status_kamar FROM kamar WHERE id_kamar = ?`;
   db.query(qKamar, [idKamar], (errKamar, kamarRows) => {
     if (errKamar) return callback(errKamar);
     if (kamarRows.length === 0) return callback(null, { error: 'Kamar tidak ditemukan' });
     if (kamarRows[0].status_kamar !== 'KOSONG') {
-      return callback(null, { error: `Kamar sedang tidak tersedia (status: ${kamarRows[0].status_kamar})` });
+      return callback(null, {
+        error: `Kamar sedang tidak tersedia (status: ${kamarRows[0].status_kamar})`
+      });
     }
 
-    const qMhs = `SELECT nim, status_penghuni FROM mahasiswa WHERE nim = ?`;
+    const qMhs = `SELECT nim, status_penghuni, tahun_masuk FROM mahasiswa WHERE nim = ?`;
     db.query(qMhs, [nim], (errMhs, mhsRows) => {
       if (errMhs) return callback(errMhs);
       if (mhsRows.length === 0) return callback(null, { error: 'Mahasiswa tidak ditemukan' });
@@ -17,7 +32,32 @@ const checkKamarAndMahasiswa = (idKamar, nim, callback) => {
         return callback(null, { error: 'Mahasiswa sudah berstatus KELUAR' });
       }
 
-      callback(null, { ok: true });
+      const semester = hitungSemester(mhsRows[0].tahun_masuk);
+      if (semester !== null && semester > MAX_SEMESTER) {
+        return callback(null, {
+          error: `Pemesanan ditolak: mahasiswa semester ${semester} (maksimal semester ${MAX_SEMESTER})`
+        });
+      }
+
+      // Cegah pemesanan ganda pada kamar yang masih TERJADWAL / AKTIF
+      const qDup = `
+        SELECT id_pemesanan
+        FROM pemesanan
+        WHERE id_kamar = ? AND status_pemesanan IN ('TERJADWAL', 'AKTIF')
+        LIMIT 1
+      `;
+      db.query(qDup, [idKamar], (errDup, dupRows) => {
+        if (errDup) return callback(errDup);
+        if (dupRows.length > 0) {
+          return callback(null, { error: 'Kamar sudah memiliki pemesanan aktif/terjadwal' });
+        }
+
+        callback(null, {
+          ok: true,
+          tahun_masuk: mhsRows[0].tahun_masuk,
+          semester
+        });
+      });
     });
   });
 };
@@ -43,12 +83,16 @@ const insertPemesanan = (data, callback) => {
     (err, result) => {
       if (err) return callback(err);
 
-      // Ubah status kamar menjadi TERISI agar tidak dipesan ganda
-      const qUpdateKamar = `UPDATE kamar SET status_kamar = 'TERISI' WHERE id_kamar = ?`;
-      db.query(qUpdateKamar, [data.id_kamar], (errKamar) => {
-        if (errKamar) return callback(errKamar);
-        callback(null, result);
-      });
+      // Kamar baru menjadi TERISI jika pemesanan langsung AKTIF
+      if (statusPemesanan === 'AKTIF') {
+        const qUpdateKamar = `UPDATE kamar SET status_kamar = 'TERISI' WHERE id_kamar = ?`;
+        return db.query(qUpdateKamar, [data.id_kamar], (errKamar) => {
+          if (errKamar) return callback(errKamar);
+          callback(null, result);
+        });
+      }
+
+      callback(null, result);
     }
   );
 };
@@ -56,7 +100,7 @@ const insertPemesanan = (data, callback) => {
 const getAllPemesanan = (callback) => {
   const q = `
     SELECT p.id_pemesanan, p.id_kamar, k.no_kamar, g.kode_gedung, g.tarif,
-           p.nim, m.nama AS nama_mahasiswa, p.id_admin, a.nama AS nama_admin,
+           p.nim, m.nama AS nama_mahasiswa, m.tahun_masuk, p.id_admin, a.nama AS nama_admin,
            p.status_pemesanan, p.waktu_pemesanan, p.batas_waktu_bayar,
            p.tanggal_mulai, p.tanggal_selesai
     FROM pemesanan p
@@ -72,7 +116,7 @@ const getAllPemesanan = (callback) => {
 const getPemesananById = (id, callback) => {
   const q = `
     SELECT p.id_pemesanan, p.id_kamar, k.no_kamar, g.kode_gedung, g.tarif,
-           p.nim, m.nama AS nama_mahasiswa, p.id_admin, a.nama AS nama_admin,
+           p.nim, m.nama AS nama_mahasiswa, m.tahun_masuk, p.id_admin, a.nama AS nama_admin,
            p.status_pemesanan, p.waktu_pemesanan, p.batas_waktu_bayar,
            p.tanggal_mulai, p.tanggal_selesai
     FROM pemesanan p
@@ -106,7 +150,18 @@ const updatePemesanan = (id, data, callback) => {
       if (err) return callback(err);
       if (result.affectedRows === 0) return callback(null, result);
 
-      // Sinkronkan status kamar jika pemesanan DIBATALKAN atau SELESAI
+      if (data.status_pemesanan === 'AKTIF') {
+        const qKamarTerisi = `
+          UPDATE kamar
+          SET status_kamar = 'TERISI'
+          WHERE id_kamar = (SELECT id_kamar FROM pemesanan WHERE id_pemesanan = ?)
+        `;
+        return db.query(qKamarTerisi, [id], (errKamar) => {
+          if (errKamar) return callback(errKamar);
+          callback(null, result);
+        });
+      }
+
       if (data.status_pemesanan === 'DIBATALKAN' || data.status_pemesanan === 'SELESAI') {
         const qKamarKosong = `
           UPDATE kamar
@@ -124,7 +179,6 @@ const updatePemesanan = (id, data, callback) => {
   );
 };
 
-// Pembatalan (soft delete): ubah status_pemesanan menjadi 'DIBATALKAN' & kosongkan kamar
 const cancelPemesanan = (id, callback) => {
   const qSelect = `SELECT id_kamar, status_pemesanan FROM pemesanan WHERE id_pemesanan = ?`;
   db.query(qSelect, [id], (err, rows) => {

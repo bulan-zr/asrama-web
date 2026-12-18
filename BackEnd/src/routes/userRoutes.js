@@ -68,6 +68,7 @@ router.get("/pemesanan", authJWT, pemesananController.indexPemesanan);
 router.get("/pemesanan/:id", authJWT, pemesananController.showPemesanan);
 router.put("/pemesanan/:id", authJWT, pemesananController.updatePemesanan);
 router.delete("/pemesanan/:id", authJWT, pemesananController.destroyPemesanan);
+router.put("/pemesanan/:id/konfirmasi", authJWT, pemesananController.konfirmasiPemesanan);
 
 // Pembayaran & Transaksi
 router.post("/pembayaran", authJWT, pembayaranController.storePembayaran);
@@ -75,6 +76,7 @@ router.get("/pembayaran", authJWT, pembayaranController.indexPembayaran);
 router.get("/pembayaran/:id", authJWT, pembayaranController.showPembayaran);
 router.put("/pembayaran/:id", authJWT, pembayaranController.updatePembayaran);
 router.delete("/pembayaran/:id", authJWT, pembayaranController.destroyPembayaran);
+router.put("/pembayaran/:id/verifikasi", authJWT, pembayaranController.verifikasiPembayaran);
 
 // Pengaduan Fasilitas
 router.post("/pengaduan", authJWT, pengaduanController.storePengaduan);

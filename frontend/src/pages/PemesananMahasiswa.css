@@ -1,69 +1,73 @@
 .mhs-order-page {
-  --navy-dark: #0f294a;
-  --blue-accent: #2563eb;
-  --teal-accent: #0d9488;
-  --amber-accent: #d97706;
-  --surface-soft: #f8fafc;
-  --border-subtle: #e2e8f0;
+  --navy: #0f294a;
+  --blue: #2563eb;
+  --sky: #0284c7;
+  --border: #e2e8f0;
+  text-align: left;
 }
 
 .mhs-page-header {
-  background: linear-gradient(120deg, #0f294a 0%, #1e40af 60%, #0284c7 100%);
+  background: linear-gradient(120deg, #0f294a 0%, #1d4ed8 60%, #0284c7 100%);
   color: #ffffff;
-  border-radius: 20px;
+  border-radius: 22px;
   padding: 24px 28px;
-  box-shadow: 0 12px 28px rgba(15, 41, 74, 0.16);
+  box-shadow: 0 14px 30px rgba(15, 41, 74, 0.16);
+  text-align: left;
 }
 
 .mhs-page-header .text-muted-light {
-  color: rgba(255, 255, 255, 0.82);
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.mhs-date-pill {
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 14px;
+  padding: 8px 14px;
+  text-align: right;
+  line-height: 1.25;
 }
 
 .mhs-surface-card {
   background: #ffffff;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border);
   border-radius: 20px;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+  text-align: left;
 }
 
-/* Grid profil simetris 4 kolom */
 .mhs-profile-tile {
-  background: var(--surface-soft);
-  border: 1px solid var(--border-subtle);
-  border-left: 4px solid var(--blue-accent);
-  border-radius: 14px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--blue);
+  border-radius: 16px;
   padding: 16px;
   height: 100%;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-}
-
-.mhs-profile-tile:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.06);
+  gap: 8px;
+  min-width: 0;
 }
 
 .mhs-profile-tile.is-teal {
-  border-left-color: var(--teal-accent);
+  border-left-color: #0d9488;
 }
 
 .mhs-profile-tile.is-amber {
-  border-left-color: var(--amber-accent);
+  border-left-color: #d97706;
 }
 
 .mhs-profile-tile.is-navy {
-  border-left-color: var(--navy-dark);
+  border-left-color: var(--navy);
 }
 
 .mhs-tile-label {
-  font-size: 0.75rem;
-  font-weight: 700;
+  font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: #64748b;
-  margin-bottom: 6px;
+  font-weight: 700;
 }
 
 .mhs-tile-value {
@@ -71,72 +75,79 @@
   font-weight: 700;
   color: #0f172a;
   line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .mhs-tile-sub {
-  font-size: 0.8rem;
-  color: #475569;
-  margin-top: 4px;
+  font-size: 0.78rem;
+  color: #64748b;
 }
 
-/* Kartu kamar kosong */
 .mhs-room-card {
   width: 100%;
   text-align: left;
-  background: #ffffff;
-  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  border: 1px solid var(--border);
   border-radius: 14px;
-  padding: 14px 16px;
-  transition: all 0.2s ease;
-  cursor: pointer;
+  padding: 12px 14px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease,
+    background 0.15s ease;
 }
 
 .mhs-room-card:hover {
-  border-color: var(--blue-accent);
-  background: #f0f7ff;
-  transform: translateY(-2px);
-  box-shadow: 0 8px 18px rgba(37, 99, 235, 0.1);
+  background: #eff6ff;
+  border-color: #93c5fd;
 }
 
 .mhs-room-card.is-selected {
-  border-color: var(--blue-accent);
-  background: linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.18);
+  background: #eff6ff;
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
 }
 
-/* Banner detail kamar yang sudah di-ACC */
 .mhs-approved-banner {
   background: linear-gradient(120deg, #065f46 0%, #0d9488 100%);
   color: #ffffff;
-  border-radius: 16px;
+  border-radius: 18px;
   padding: 20px 24px;
 }
 
 .mhs-pending-banner {
   background: linear-gradient(120deg, #92400e 0%, #d97706 100%);
   color: #ffffff;
-  border-radius: 16px;
+  border-radius: 18px;
   padding: 20px 24px;
 }
 
 .mhs-spec-box {
-  background: var(--surface-soft);
-  border: 1px solid var(--border-subtle);
-  border-radius: 14px;
-  padding: 16px;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 14px 16px;
   height: 100%;
+}
+
+.mhs-approved-room {
+  width: 100%;
+  max-width: 1200px;
+  margin-inline: auto;
+}
+
+.mhs-approved-facilities {
+  width: 100%;
+  max-width: 960px;
+  margin-inline: auto;
 }
 
 .mhs-facility-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   background: #ffffff;
-  border: 1px solid #cbd5e1;
-  color: #1e293b;
-  font-size: 0.8rem;
-  font-weight: 600;
-  padding: 6px 12px;
+  border: 1px solid var(--border);
   border-radius: 999px;
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+  padding: 6px 12px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: #0f172a;
 }

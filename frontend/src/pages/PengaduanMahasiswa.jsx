@@ -1,72 +1,104 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import "./PengaduanMahasiswa.css";
 
 const PENGADUAN_API = "http://localhost:3000/api/pengaduan";
-const PEMESANAN_API = "http://localhost:3000/api/pemesanan";
-const KAMAR_API = "http://localhost:3000/api/kamar";
-const GEDUNG_API = "http://localhost:3000/api/gedung";
+const PENUGASAN_API = "http://localhost:3000/api/petugas-pengaduan";
 const FASILITAS_API = "http://localhost:3000/api/fasilitas";
 const PETUGAS_API = "http://localhost:3000/api/petugas";
-const ADMIN_API = "http://localhost:3000/api/admin";
+const PEMESANAN_API = "http://localhost:3000/api/pemesanan";
+const KAMAR_API = "http://localhost:3000/api/kamar";
 
-const PAGE_SIZE = 5;
+const PAGE_SIZE = 6;
+const DOW = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
 
-const TIPE_KERUSAKAN_OPTIONS = [
-  { value: "TEKNIS", label: "TEKNIS (Listrik, Lampu, Air/Pipa, AC, Kunci)" },
-  {
-    value: "NON_TEKNIS",
-    label: "NON_TEKNIS (Meja, Kursi, Lemari, Kasur, Kebersihan)",
-  },
-];
+const pad2 = (n) => String(n).padStart(2, "0");
+const toDateKey = (d) =>
+  `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 
 function PengaduanMahasiswa() {
   const getToken = () =>
-    sessionStorage.getItem("token") || localStorage.getItem("token");
+    sessionStorage.getItem("token") || localStorage.getItem("token") || "";
 
-  const getSessionUser = () => {
+  const currentUser = useMemo(() => {
     try {
-      const s = sessionStorage.getItem("user");
-      if (s) return JSON.parse(s);
-      return JSON.parse(localStorage.getItem("user") || "{}");
+      const raw =
+        sessionStorage.getItem("user") || localStorage.getItem("user") || "{}";
+      return JSON.parse(raw);
     } catch {
       return {};
     }
-  };
+  }, []);
 
-  const sessionUser = getSessionUser();
-
-  const [kamarOtomatis, setKamarOtomatis] = useState(null);
-  const [gedungOtomatis, setGedungOtomatis] = useState(null);
+  const [pengaduanList, setPengaduanList] = useState([]);
+  const [penugasanList, setPenugasanList] = useState([]);
   const [fasilitasList, setFasilitasList] = useState([]);
-  const [riwayatPengaduan, setRiwayatPengaduan] = useState([]);
-  const [petugasMap, setPetugasMap] = useState({});
-  const [adminMap, setAdminMap] = useState({});
+  const [petugasList, setPetugasList] = useState([]);
+  const [activeKamar, setActiveKamar] = useState(null);
 
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [selectedFasilitasKey, setSelectedFasilitasKey] = useState("");
-  const [tipeKerusakan, setTipeKerusakan] = useState("TEKNIS");
-  const [deskripsi, setDeskripsi] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+  const [selectedDate, setSelectedDate] = useState(() => toDateKey(new Date()));
+  const [showAllDates, setShowAllDates] = useState(false);
+  const [calOpen, setCalOpen] = useState(false);
+  const [calMonth, setCalMonth] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
   const [page, setPage] = useState(1);
+
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [detailItem, setDetailItem] = useState(null);
+  const [formData, setFormData] = useState({
+    id_fasilitas: "",
+    tipe_kerusakan: "TEKNIS",
+    deskripsi_pengaduan: "",
+  });
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [alertMsg, setAlertMsg] = useState(null);
 
+  const calRef = useRef(null);
+
   const authHeaders = {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${getToken()}`,
+    ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}),
   };
 
-  const formatTanggalIndo = (raw) => {
-    if (!raw) return "-";
+  const todayFormatted = useMemo(
+    () =>
+      new Date().toLocaleDateString("id-ID", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      }),
+    []
+  );
+
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (calRef.current && !calRef.current.contains(e.target)) {
+        setCalOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
+
+  const extractDateKey = (raw) => {
+    if (!raw) return "";
+    const m = String(raw).match(/^(\d{4}-\d{2}-\d{2})/);
+    if (m) return m[1];
     const d = new Date(raw);
-    if (Number.isNaN(d.getTime())) return String(raw).slice(0, 10);
-    return d.toLocaleDateString("id-ID", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    });
+    return Number.isNaN(d.getTime()) ? "" : toDateKey(d);
+  };
+
+  const parseTs = (raw) => {
+    if (!raw) return 0;
+    const t = new Date(raw).getTime();
+    return Number.isNaN(t) ? 0 : t;
   };
 
   const fetchAll = async () => {
@@ -75,84 +107,65 @@ function PengaduanMahasiswa() {
     const headers = getToken() ? { Authorization: `Bearer ${getToken()}` } : {};
 
     try {
-      const [resK, resG, resF, resP, resOrd, resPt, resAdm] =
-        await Promise.all([
-          fetch(KAMAR_API, { headers }),
-          fetch(GEDUNG_API, { headers }),
-          fetch(FASILITAS_API, { headers }),
-          fetch(PENGADUAN_API, { headers }),
-          fetch(PEMESANAN_API, { headers }),
-          fetch(PETUGAS_API, { headers }).catch(() => null),
-          fetch(ADMIN_API, { headers }).catch(() => null),
-        ]);
+      const [resPg, resTn, resFa, resPt, resOrd, resKam] = await Promise.all([
+        fetch(PENGADUAN_API, { headers }),
+        fetch(PENUGASAN_API, { headers }).catch(() => null),
+        fetch(FASILITAS_API, { headers }).catch(() => null),
+        fetch(PETUGAS_API, { headers }).catch(() => null),
+        fetch(PEMESANAN_API, { headers }).catch(() => null),
+        fetch(KAMAR_API, { headers }).catch(() => null),
+      ]);
 
-      const dK = resK.ok ? await resK.json() : [];
-      const dG = resG.ok ? await resG.json() : [];
-      const dF = resF.ok ? await resF.json() : [];
-      const dP = resP.ok ? await resP.json() : [];
-      const dOrd = resOrd.ok ? await resOrd.json() : [];
+      const dPg = await resPg.json();
+      if (!resPg.ok) {
+        throw new Error(dPg.message || dPg.error || "Gagal memuat pengaduan");
+      }
+      const rowsPg = Array.isArray(dPg) ? dPg : dPg.data || [];
 
-      const listK = Array.isArray(dK) ? dK : dK.data || [];
-      const listG = Array.isArray(dG) ? dG : dG.data || [];
-      const listF = Array.isArray(dF) ? dF : dF.data || [];
-      const listP = Array.isArray(dP) ? dP : dP.data || [];
-      const listOrd = Array.isArray(dOrd) ? dOrd : dOrd.data || [];
+      const myNim = currentUser?.nim;
+      const scopedPg = myNim
+        ? rowsPg.filter((p) => String(p.nim) === String(myNim))
+        : rowsPg;
+      setPengaduanList(scopedPg);
 
-      if (resPt && resPt.ok) {
+      if (resTn?.ok) {
+        const dTn = await resTn.json();
+        setPenugasanList(Array.isArray(dTn) ? dTn : dTn.data || []);
+      }
+      if (resFa?.ok) {
+        const dFa = await resFa.json();
+        setFasilitasList(Array.isArray(dFa) ? dFa : dFa.data || []);
+      }
+      if (resPt?.ok) {
         const dPt = await resPt.json();
-        const rowsPt = Array.isArray(dPt) ? dPt : dPt.data || [];
-        const pMap = {};
-        rowsPt.forEach((pt) => {
-          const id = pt.id_petugas ?? pt.id;
-          if (id !== undefined) pMap[String(id)] = pt;
-        });
-        setPetugasMap(pMap);
+        setPetugasList(Array.isArray(dPt) ? dPt : dPt.data || []);
       }
 
-      if (resAdm && resAdm.ok) {
-        const dAdm = await resAdm.json();
-        const rowsAdm = Array.isArray(dAdm) ? dAdm : dAdm.data || [];
-        const aMap = {};
-        rowsAdm.forEach((adm) => {
-          const id = adm.id_admin ?? adm.id;
-          if (id !== undefined) aMap[String(id)] = adm;
-        });
-        setAdminMap(aMap);
+      if (resOrd?.ok && resKam?.ok) {
+        const dOrd = await resOrd.json();
+        const dKam = await resKam.json();
+        const rowsOrd = Array.isArray(dOrd) ? dOrd : dOrd.data || [];
+        const rowsKam = Array.isArray(dKam) ? dKam : dKam.data || [];
+
+        const myOrd = rowsOrd
+          .filter((o) => !myNim || String(o.nim) === String(myNim))
+          .find((o) =>
+            ["AKTIF", "TERJADWAL", "MENUNGGU_PEMBAYARAN"].includes(
+              String(o.status_pemesanan || o.status || "").toUpperCase()
+            )
+          );
+
+        if (myOrd?.id_kamar) {
+          const foundKamar = rowsKam.find(
+            (k) => String(k.id_kamar ?? k.id) === String(myOrd.id_kamar)
+          );
+          setActiveKamar(foundKamar || { id_kamar: myOrd.id_kamar });
+        }
       }
-
-      setFasilitasList(listF);
-
-      const nimAktif = sessionUser?.nim;
-      const myOrders = nimAktif
-        ? listOrd.filter((o) => String(o.nim) === String(nimAktif))
-        : listOrd;
-
-      const myReports = nimAktif
-        ? listP.filter((r) => String(r.nim) === String(nimAktif))
-        : listP;
-      setRiwayatPengaduan(myReports);
-
-      const detectedKamarId =
-        myOrders[0]?.id_kamar ?? myReports[0]?.id_kamar ?? null;
-
-      const foundKamar = detectedKamarId
-        ? listK.find((k) => String(k.id_kamar) === String(detectedKamarId)) || {
-            id_kamar: detectedKamarId,
-          }
-        : listK[0] || null;
-
-      const foundGedung = foundKamar
-        ? listG.find(
-            (g) => String(g.id_gedung) === String(foundKamar.id_gedung)
-          ) || null
-        : null;
-
-      setKamarOtomatis(foundKamar);
-      setGedungOtomatis(foundGedung);
     } catch (err) {
       setAlertMsg({
         type: "danger",
-        text: err.message || "Gagal memuat data pengaduan",
+        text: err.message || "Gagal memuat pengaduan fasilitas",
       });
     } finally {
       setLoading(false);
@@ -163,87 +176,142 @@ function PengaduanMahasiswa() {
     fetchAll();
   }, []);
 
-  const activeKamarId = kamarOtomatis?.id_kamar ?? "";
+  // Fasilitas khusus di kamar mahasiswa ini (fallback ke semua fasilitas jika relasi kosong)
+  const roomFasilitasList = useMemo(() => {
+    if (!activeKamar) return fasilitasList;
+    const kamarId = String(activeKamar.id_kamar ?? activeKamar.id ?? "");
+    const rawIds = activeKamar.fasilitas_ids || activeKamar.id_fasilitas_list;
 
-  const opsiFasilitasKamar = (() => {
-    const byKamar = fasilitasList.filter(
-      (f) => String(f.id_kamar) === String(activeKamarId)
-    );
-    const source = byKamar.length > 0 ? byKamar : fasilitasList;
-
-    const seen = new Set();
-    const result = [];
-
-    source.forEach((f, idx) => {
-      const nama = String(f.nama_fasilitas || "").trim();
-      if (!nama) return;
-      const key = nama.toLowerCase();
-      if (seen.has(key)) return;
-      seen.add(key);
-
-      result.push({
-        value: `${f.id_fasilitas ?? idx}__${nama}`,
-        id_fasilitas: byKamar.length > 0 ? f.id_fasilitas : null,
-        nama_fasilitas: nama,
-      });
+    const byKamar = fasilitasList.filter((f) => {
+      if (Array.isArray(rawIds)) {
+        return rawIds.map(String).includes(String(f.id_fasilitas ?? f.id));
+      }
+      return f.id_kamar != null && String(f.id_kamar) === kamarId;
     });
 
-    return result;
-  })();
+    return byKamar.length > 0 ? byKamar : fasilitasList;
+  }, [fasilitasList, activeKamar]);
 
-  useEffect(() => {
-    if (opsiFasilitasKamar.length > 0) {
-      const exists = opsiFasilitasKamar.some(
-        (opt) => opt.value === selectedFasilitasKey
+  const fasilitasMap = useMemo(() => {
+    const map = {};
+    fasilitasList.forEach((f) => {
+      map[String(f.id_fasilitas ?? f.id)] = f;
+    });
+    return map;
+  }, [fasilitasList]);
+
+  const enrichedList = useMemo(() => {
+    const rows = pengaduanList.map((pg) => {
+      const idPg = pg.id_pengaduan ?? pg.id;
+      const tugas = penugasanList.find(
+        (t) => String(t.id_pengaduan) === String(idPg)
       );
-      if (!exists) {
-        setSelectedFasilitasKey(opsiFasilitasKamar[0].value);
-      }
-    } else {
-      setSelectedFasilitasKey("");
-    }
-  }, [activeKamarId, fasilitasList]);
+      const fas = fasilitasMap[String(pg.id_fasilitas)] || {};
+      const petugas = petugasList.find(
+        (pt) =>
+          String(pt.id_petugas ?? pt.id) ===
+          String(tugas?.id_petugas ?? tugas?.petugas_id ?? "")
+      );
 
-  const totalPages = Math.max(1, Math.ceil(riwayatPengaduan.length / PAGE_SIZE));
-  const currentPage = Math.min(page, totalPages);
-  const startIndex = (currentPage - 1) * PAGE_SIZE;
-  const visibleReports = riwayatPengaduan.slice(
-    startIndex,
-    startIndex + PAGE_SIZE
+      const rawPgStatus = String(
+        pg.status || pg.status_pengaduan || "MENUNGGU"
+      ).toUpperCase();
+      const rawTugasStatus = String(
+        tugas?.status_penugasan || tugas?.status || ""
+      ).toUpperCase();
+
+      let status = "MENUNGGU";
+      if (rawPgStatus === "SELESAI" || rawTugasStatus === "SELESAI") {
+        status = "SELESAI";
+      } else if (
+        tugas ||
+        rawPgStatus === "PROSES" ||
+        rawPgStatus === "DIPROSES"
+      ) {
+        status = "PROSES";
+      }
+
+      const waktuLapor =
+        pg.waktu_lapor || pg.tanggal_pengaduan || pg.created_at || "";
+
+      return {
+        ...pg,
+        _id: idPg,
+        _namaFasilitas:
+          pg.nama_fasilitas ||
+          fas.nama_fasilitas ||
+          fas.nama ||
+          `Fasilitas #${pg.id_fasilitas || "-"}`,
+        _tipe: String(
+          pg.tipe_kerusakan || fas.tipe_kerusakan || "TEKNIS"
+        )
+          .toUpperCase()
+          .replace("-", "_"),
+        _status: status,
+        _isDone: status === "SELESAI",
+        _dateKey: extractDateKey(waktuLapor),
+        _waktuLapor: waktuLapor,
+        _ts: parseTs(waktuLapor),
+        _namaPetugas: petugas?.nama || tugas?.nama_petugas || "-",
+        _waktuDitugaskan:
+          tugas?.waktu_ditugaskan || tugas?.created_at || null,
+      };
+    });
+
+    return rows.sort((a, b) => {
+      if (b._ts !== a._ts) return b._ts - a._ts;
+      return Number(b._id || 0) - Number(a._id || 0);
+    });
+  }, [pengaduanList, penugasanList, fasilitasMap, petugasList]);
+
+  const filteredList = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return enrichedList.filter((item) => {
+      if (
+        item._isDone &&
+        !showAllDates &&
+        selectedDate &&
+        item._dateKey &&
+        item._dateKey !== selectedDate
+      ) {
+        return false;
+      }
+
+      if (statusFilter === "BELUM_SELESAI" && item._isDone) return false;
+      if (statusFilter === "MENUNGGU" && item._status !== "MENUNGGU")
+        return false;
+      if (statusFilter === "PROSES" && item._status !== "PROSES") return false;
+      if (statusFilter === "SELESAI" && item._status !== "SELESAI") return false;
+
+      if (!q) return true;
+      return (
+        String(item._namaFasilitas || "").toLowerCase().includes(q) ||
+        String(item.deskripsi_pengaduan || "").toLowerCase().includes(q) ||
+        String(item._namaPetugas || "").toLowerCase().includes(q) ||
+        String(item._status || "").toLowerCase().includes(q)
+      );
+    });
+  }, [enrichedList, showAllDates, selectedDate, statusFilter, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredList.length / PAGE_SIZE));
+  const curPage = Math.min(page, totalPages);
+  const visibleRows = filteredList.slice(
+    (curPage - 1) * PAGE_SIZE,
+    curPage * PAGE_SIZE
   );
 
-  const handleSubmitPengaduan = async (e) => {
+  const handleCreate = async (e) => {
     e.preventDefault();
-    setAlertMsg(null);
-
-    if (!sessionUser?.nim || !activeKamarId) {
-      setAlertMsg({
-        type: "warning",
-        text: "Kamar atau data mahasiswa belum terdeteksi.",
-      });
-      return;
-    }
-
-    const chosen = opsiFasilitasKamar.find(
-      (opt) => opt.value === selectedFasilitasKey
-    );
-    if (!chosen || !deskripsi.trim()) {
-      setAlertMsg({
-        type: "danger",
-        text: "Pilih fasilitas yang rusak, tipe kerusakan, dan isi deskripsi.",
-      });
-      return;
-    }
-
     setSubmitting(true);
+    setAlertMsg(null);
     try {
       const payload = {
-        nim: sessionUser.nim,
-        id_kamar: Number(activeKamarId),
-        id_fasilitas: chosen.id_fasilitas,
-        nama_fasilitas: chosen.nama_fasilitas,
-        tipe_kerusakan: tipeKerusakan,
-        deskripsi: deskripsi.trim(),
+        nim: currentUser?.nim,
+        id_kamar: activeKamar?.id_kamar ?? activeKamar?.id ?? null,
+        id_fasilitas: Number(formData.id_fasilitas),
+        tipe_kerusakan: formData.tipe_kerusakan,
+        deskripsi_pengaduan: formData.deskripsi_pengaduan.trim(),
+        status: "MENUNGGU",
       };
 
       const res = await fetch(PENGADUAN_API, {
@@ -251,20 +319,20 @@ function PengaduanMahasiswa() {
         headers: authHeaders,
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
-
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(
-          data.message || data.error || "Gagal mengirim pengaduan"
-        );
+        throw new Error(data.message || data.error || "Gagal mengirim pengaduan");
       }
 
-      setDeskripsi("");
-      setIsModalOpen(false);
-      setPage(1);
+      setShowCreateModal(false);
+      setFormData({
+        id_fasilitas: "",
+        tipe_kerusakan: "TEKNIS",
+        deskripsi_pengaduan: "",
+      });
       setAlertMsg({
         type: "success",
-        text: `Pengaduan "${chosen.nama_fasilitas}" berhasil dikirim.`,
+        text: "Pengaduan berhasil dikirim dan menunggu persetujuan admin.",
       });
       await fetchAll();
     } catch (err) {
@@ -277,66 +345,168 @@ function PengaduanMahasiswa() {
     }
   };
 
-  const getStatusMeta = (rawStatus) => {
-    const st = String(rawStatus || "MENUNGGU").toUpperCase();
-    if (st === "SELESAI") {
-      return {
-        label: "SELESAI",
-        badgeClass: "bg-success-subtle text-success",
-        cardClass: "is-done",
-      };
+  const calendarCells = useMemo(() => {
+    const year = calMonth.getFullYear();
+    const month = calMonth.getMonth();
+    const firstDay = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const prevDays = new Date(year, month, 0).getDate();
+    const cells = [];
+
+    for (let i = firstDay - 1; i >= 0; i -= 1) {
+      cells.push({
+        day: prevDays - i,
+        key: toDateKey(new Date(year, month - 1, prevDays - i)),
+        muted: true,
+      });
     }
-    if (st === "DIPROSES" || st === "DISETUJUI") {
-      return {
-        label: st === "DISETUJUI" ? "DISETUJUI / DIPROSES" : "DIPROSES",
-        badgeClass: "bg-primary-subtle text-primary",
-        cardClass: "",
-      };
+    for (let d = 1; d <= daysInMonth; d += 1) {
+      cells.push({
+        day: d,
+        key: `${year}-${pad2(month + 1)}-${pad2(d)}`,
+        muted: false,
+      });
     }
-    if (st === "DITOLAK") {
-      return {
-        label: "DITOLAK",
-        badgeClass: "bg-danger-subtle text-danger",
-        cardClass: "",
-      };
+    while (cells.length % 7 !== 0) {
+      const nextIdx = cells.length - (firstDay + daysInMonth) + 1;
+      cells.push({
+        day: nextIdx,
+        key: toDateKey(new Date(year, month + 1, nextIdx)),
+        muted: true,
+      });
     }
-    return {
-      label: "MENUNGGU",
-      badgeClass: "bg-warning-subtle text-warning-emphasis",
-      cardClass: "is-pending",
-    };
+    return cells;
+  }, [calMonth]);
+
+  const getStatusBadge = (st) => {
+    if (st === "SELESAI") return "bg-success-subtle text-success";
+    if (st === "PROSES") return "bg-primary-subtle text-primary";
+    return "bg-warning-subtle text-warning-emphasis";
+  };
+
+  const renderPagination = () => {
+    if (totalPages <= 1) return null;
+    const items = [];
+    if (totalPages <= 7) {
+      for (let i = 1; i <= totalPages; i += 1) items.push(i);
+    } else if (curPage <= 3) {
+      items.push(1, 2, 3, "...", totalPages);
+    } else if (curPage >= totalPages - 2) {
+      items.push(1, "...", totalPages - 2, totalPages - 1, totalPages);
+    } else {
+      items.push(1, "...", curPage - 1, curPage, curPage + 1, "...", totalPages);
+    }
+
+    return (
+      <div className="pgm-pagination-wrap">
+        <div className="pgm-pagination">
+          <button
+            type="button"
+            className="pgm-page-btn"
+            disabled={curPage <= 1}
+            onClick={() => setPage(1)}
+          >
+            «
+          </button>
+          <button
+            type="button"
+            className="pgm-page-btn"
+            disabled={curPage <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            ‹
+          </button>
+          {items.map((it, i) =>
+            it === "..." ? (
+              <span key={`d-${i}`} className="pgm-page-dots">
+                …
+              </span>
+            ) : (
+              <button
+                key={it}
+                type="button"
+                className={`pgm-page-btn ${curPage === it ? "is-active" : ""}`}
+                onClick={() => setPage(it)}
+              >
+                {it}
+              </button>
+            )
+          )}
+          <button
+            type="button"
+            className="pgm-page-btn"
+            disabled={curPage >= totalPages}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+          >
+            ›
+          </button>
+          <button
+            type="button"
+            className="pgm-page-btn"
+            disabled={curPage >= totalPages}
+            onClick={() => setPage(totalPages)}
+          >
+            »
+          </button>
+        </div>
+      </div>
+    );
   };
 
   return (
     <motion.div
-      className="mhs-report-page"
+      className="pgm-page"
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25 }}
     >
-      {/* Header + Tombol Pop-up Pengaduan */}
-      <div className="mhs-report-header mb-4">
-        <div className="d-flex flex-wrap justify-content-between align-items-center gap-3">
+      {/* Hero Biru Rata Kiri + Tanggal di Kanan */}
+      <div className="pgm-hero mb-3">
+        <div className="pgm-hero-row">
           <div>
-            <span className="badge bg-white text-primary fw-bold mb-2">
-              Layanan Fasilitas Kamar
-            </span>
+            <div className="pgm-hero-badge">
+              Mahasiswa : {currentUser?.nama || "MAHASISWA"}
+              {currentUser?.nim ? ` • NIM ${currentUser.nim}` : ""}
+            </div>
             <h3 className="fw-bold mb-1">Pengaduan Fasilitas Kamar</h3>
-            <p className="mhs-report-sub small mb-0">
-              Pantau progres perbaikan, persetujuan admin, dan petugas yang
-              menangani fasilitas kamar Anda.
+            <p className="pgm-hero-sub small mb-0">
+              Deskripsi pengaduan fasilitas kamar, persetujuan admin, dan
+              pemantauan petugas yang menangani.
             </p>
           </div>
 
-          <button
-            type="button"
-            className="btn btn-light fw-bold text-primary px-4 py-2 rounded-3"
-            onClick={() => setIsModalOpen(true)}
-            disabled={!activeKamarId}
-          >
-            + Buat Pengaduan
-          </button>
+          <div className="pgm-date-pill">
+            <div className="pgm-date-label">Hari Ini</div>
+            <div className="pgm-date-val">{todayFormatted}</div>
+          </div>
         </div>
+      </div>
+
+      {/* Bar Aksi di Bawah Hero */}
+      <div className="pgm-action-bar mb-4">
+        <div className="small text-muted">
+          Kamar aktif:{" "}
+          <strong className="text-dark">
+            {activeKamar?.no_kamar ||
+              (activeKamar?.id_kamar ? `#${activeKamar.id_kamar}` : "-")}
+          </strong>{" "}
+          • Laporan belum selesai tetap tampil saat pindah tanggal.
+        </div>
+
+        <button
+          type="button"
+          className="pgm-add-btn"
+          onClick={() => {
+            setFormData({
+              id_fasilitas: roomFasilitasList[0]?.id_fasilitas ?? "",
+              tipe_kerusakan: "TEKNIS",
+              deskripsi_pengaduan: "",
+            });
+            setShowCreateModal(true);
+          }}
+        >
+          + Buat Pengaduan
+        </button>
       </div>
 
       {alertMsg && (
@@ -345,254 +515,431 @@ function PengaduanMahasiswa() {
         </div>
       )}
 
-      {/* Detail & Progres Berjalannya Pengaduan (Maks. 5 per halaman + Navigasi Kiri/Kanan) */}
-      <div className="mhs-report-card p-4">
+      <div className="pgm-card p-4">
+        <div className="row g-2 mb-4">
+          <div className="col-md-5">
+            <input
+              type="text"
+              className="pgm-input"
+              placeholder="Cari fasilitas, deskripsi, atau petugas..."
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
+
+          <div className="col-md-3">
+            <select
+              className="pgm-select"
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="ALL">Semua Status</option>
+              <option value="BELUM_SELESAI">Belum Selesai</option>
+              <option value="MENUNGGU">Menunggu</option>
+              <option value="PROSES">Diproses</option>
+              <option value="SELESAI">Selesai</option>
+            </select>
+          </div>
+
+          <div className="col-md-4" ref={calRef}>
+            <div className="pgm-calendar-wrap">
+              <button
+                type="button"
+                className="pgm-calendar-btn"
+                onClick={() => setCalOpen((prev) => !prev)}
+              >
+                <span>
+                  {showAllDates ? "Semua Tanggal" : `Tanggal: ${selectedDate}`}
+                </span>
+                <span>📅</span>
+              </button>
+
+              {calOpen && (
+                <div className="pgm-calendar-popover">
+                  <div className="pgm-cal-head">
+                    <button
+                      type="button"
+                      className="pgm-cal-nav"
+                      onClick={() =>
+                        setCalMonth(
+                          (d) => new Date(d.getFullYear(), d.getMonth() - 1, 1)
+                        )
+                      }
+                    >
+                      ‹
+                    </button>
+                    <div className="fw-semibold small">
+                      {calMonth.toLocaleDateString("id-ID", {
+                        month: "long",
+                        year: "numeric",
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      className="pgm-cal-nav"
+                      onClick={() =>
+                        setCalMonth(
+                          (d) => new Date(d.getFullYear(), d.getMonth() + 1, 1)
+                        )
+                      }
+                    >
+                      ›
+                    </button>
+                  </div>
+
+                  <div className="pgm-cal-grid mb-2">
+                    {DOW.map((d) => (
+                      <div key={d} className="pgm-cal-dow">
+                        {d}
+                      </div>
+                    ))}
+                    {calendarCells.map((cell) => {
+                      const active = !showAllDates && cell.key === selectedDate;
+                      return (
+                        <button
+                          key={cell.key}
+                          type="button"
+                          className={`pgm-cal-day ${
+                            cell.muted ? "is-muted" : ""
+                          } ${active ? "is-selected" : ""}`}
+                          onClick={() => {
+                            setShowAllDates(false);
+                            setSelectedDate(cell.key);
+                            setCalMonth(
+                              new Date(
+                                Number(cell.key.slice(0, 4)),
+                                Number(cell.key.slice(5, 7)) - 1,
+                                1
+                              )
+                            );
+                            setCalOpen(false);
+                            setPage(1);
+                          }}
+                        >
+                          {cell.day}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="d-flex gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-primary w-50 rounded-3"
+                      onClick={() => {
+                        const todayKey = toDateKey(new Date());
+                        setShowAllDates(false);
+                        setSelectedDate(todayKey);
+                        setCalMonth(
+                          new Date(
+                            new Date().getFullYear(),
+                            new Date().getMonth(),
+                            1
+                          )
+                        );
+                        setCalOpen(false);
+                        setPage(1);
+                      }}
+                    >
+                      Hari Ini
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-light border w-50 rounded-3"
+                      onClick={() => {
+                        setShowAllDates(true);
+                        setCalOpen(false);
+                        setPage(1);
+                      }}
+                    >
+                      Semua
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
         {loading ? (
           <div className="text-muted small py-3">Memuat data pengaduan...</div>
-        ) : visibleReports.length === 0 ? (
-          <div className="text-center py-4 text-muted small">
-            Belum ada pengaduan. Klik tombol{" "}
-            <strong>+ Buat Pengaduan</strong> untuk melaporkan kerusakan di kamar
-            Anda.
+        ) : visibleRows.length === 0 ? (
+          <div className="text-center text-muted small py-4">
+            Belum ada pengaduan. Klik <strong>+ Buat Pengaduan</strong> untuk
+            melaporkan kerusakan di kamar Anda.
           </div>
         ) : (
           <>
-            <div className="d-flex flex-column gap-3">
-              {visibleReports.map((pg, idx) => {
-                const idPg = pg.id_pengaduan ?? pg.id ?? startIndex + idx + 1;
-                const meta = getStatusMeta(pg.status_pengaduan);
-
-                const adminInfo =
-                  pg.id_admin && adminMap[String(pg.id_admin)]
-                    ? adminMap[String(pg.id_admin)]
-                    : null;
-                const namaAdmin = pg.nama_admin || adminInfo?.nama || null;
-
-                const petugasInfo =
-                  pg.id_petugas && petugasMap[String(pg.id_petugas)]
-                    ? petugasMap[String(pg.id_petugas)]
-                    : null;
-                const namaPetugas = pg.nama_petugas || petugasInfo?.nama || null;
-                const tipePetugas =
-                  pg.tipe_petugas || petugasInfo?.tipe_petugas || null;
-
-                const sudahDiproses =
-                  Boolean(namaAdmin) ||
-                  Boolean(namaPetugas) ||
-                  String(pg.status_pengaduan || "").toUpperCase() ===
-                    "DIPROSES" ||
-                  String(pg.status_pengaduan || "").toUpperCase() ===
-                    "SELESAI";
-
-                return (
-                  <div
-                    key={idPg}
-                    className={`mhs-report-item ${meta.cardClass} small`}
-                  >
-                    <div className="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
-                      <div>
-                        <div className="fw-bold text-dark fs-6">
-                          {pg.nama_fasilitas || "Fasilitas"} • Kamar{" "}
-                          {pg.no_kamar || `#${pg.id_kamar}`}
-                        </div>
-                        <div className="text-muted">
-                          Tipe: <strong>{pg.tipe_kerusakan || "TEKNIS"}</strong>{" "}
-                          • Dilaporkan {formatTanggalIndo(pg.created_at)}
-                        </div>
-                      </div>
-
-                      <span
-                        className={`badge rounded-pill px-3 py-2 ${meta.badgeClass}`}
-                      >
-                        {meta.label}
-                      </span>
-                    </div>
-
-                    <div className="text-dark">{pg.deskripsi}</div>
-
-                    <div className="mhs-handler-box">
-                      {sudahDiproses ? (
-                        <div className="row g-2">
-                          <div className="col-sm-6">
-                            <div className="mhs-handler-label">
-                              Admin yang Menyetujui / Menangani
-                            </div>
-                            <div className="fw-semibold text-dark">
-                              {namaAdmin || "Admin Asrama"}
-                            </div>
-                          </div>
-                          <div className="col-sm-6">
-                            <div className="mhs-handler-label">
-                              Petugas yang Mengerjakan
-                            </div>
-                            <div className="fw-semibold text-primary">
-                              {namaPetugas
-                                ? `${namaPetugas}${
-                                    tipePetugas ? ` (${tipePetugas})` : ""
-                                  }`
-                                : "Menunggu penugasan petugas"}
-                            </div>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="text-muted">
-                          Status saat ini <strong>MENUNGGU</strong> persetujuan
-                          admin dan penugasan petugas.
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
+            <div className="table-responsive">
+              <table className="table pgm-table align-middle mb-0">
+                <thead>
+                  <tr>
+                    <th>Fasilitas</th>
+                    <th>Tipe</th>
+                    <th>Petugas</th>
+                    <th>Status</th>
+                    <th className="text-center">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleRows.map((item) => (
+                    <tr key={item._id}>
+                      <td className="pgm-name-text">{item._namaFasilitas}</td>
+                      <td>
+                        <span className="badge bg-primary-subtle text-primary rounded-pill px-3 py-1">
+                          {item._tipe}
+                        </span>
+                      </td>
+                      <td>{item._namaPetugas}</td>
+                      <td>
+                        <span
+                          className={`badge rounded-pill px-3 py-1 ${getStatusBadge(
+                            item._status
+                          )}`}
+                        >
+                          {item._status}
+                        </span>
+                      </td>
+                      <td className="text-center">
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-primary rounded-3 px-3"
+                          onClick={() => setDetailItem(item)}
+                        >
+                          Detail
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
 
-            {/* Navigasi Geser Kiri / Kanan Jika Lebih dari 5 Data */}
-            {riwayatPengaduan.length > PAGE_SIZE && (
-              <div className="d-flex justify-content-between align-items-center mt-4 pt-3 border-top">
-                <button
-                  type="button"
-                  className="btn btn-outline-primary btn-sm px-3"
-                  disabled={currentPage <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  ← Sebelumnya
-                </button>
-
-                <span className="small fw-semibold text-muted">
-                  Halaman {currentPage} / {totalPages}
-                </span>
-
-                <button
-                  type="button"
-                  className="btn btn-outline-primary btn-sm px-3"
-                  disabled={currentPage >= totalPages}
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                >
-                  Berikutnya →
-                </button>
-              </div>
-            )}
+            {renderPagination()}
           </>
         )}
       </div>
 
-      {/* Pop-up Modal Form Pengaduan */}
+      {/* Modal Buat Pengaduan */}
       <AnimatePresence>
-        {isModalOpen && (
+        {showCreateModal && (
           <motion.div
-            className="mhs-modal-backdrop"
+            className="pgm-backdrop"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            onClick={() => !submitting && setIsModalOpen(false)}
+            onClick={() => setShowCreateModal(false)}
           >
             <motion.div
-              className="mhs-modal-box"
-              initial={{ opacity: 0, scale: 0.94, y: 14 }}
+              className="pgm-modal"
+              initial={{ opacity: 0, scale: 0.95, y: 14 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: 14 }}
-              transition={{ duration: 0.2 }}
+              exit={{ opacity: 0, scale: 0.95, y: 14 }}
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="p-4 border-bottom d-flex justify-content-between align-items-center">
-                <h6 className="fw-bold mb-0">Buat Pengaduan Kerusakan</h6>
+              <div className="pgm-modal-head">
+                <h6 className="fw-semibold mb-0">Buat Pengaduan Fasilitas</h6>
                 <button
                   type="button"
-                  className="btn-close"
-                  aria-label="Tutup"
-                  disabled={submitting}
-                  onClick={() => setIsModalOpen(false)}
+                  className="btn-close btn-close-white"
+                  onClick={() => setShowCreateModal(false)}
                 />
               </div>
 
-              <form onSubmit={handleSubmitPengaduan} className="p-4">
-                <div className="mhs-auto-room-pill mb-3 small">
-                  <div className="mhs-handler-label">Kamar Otomatis</div>
-                  <div className="fw-bold text-dark">
-                    {kamarOtomatis
-                      ? `Kamar ${
-                          kamarOtomatis.no_kamar || `#${kamarOtomatis.id_kamar}`
-                        }${
-                          gedungOtomatis?.kode_gedung
-                            ? ` • Gedung ${gedungOtomatis.kode_gedung}`
-                            : ""
-                        }`
-                      : "-"}
+              <form
+                onSubmit={handleCreate}
+                className="d-flex flex-column flex-grow-1 overflow-hidden"
+              >
+                <div className="pgm-modal-body small">
+                  <div className="row g-3">
+                    <div className="col-sm-6">
+                      <label className="form-label fw-semibold">
+                        Fasilitas Kamar
+                      </label>
+                      <select
+                        className="pgm-select"
+                        value={formData.id_fasilitas}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            id_fasilitas: e.target.value,
+                          })
+                        }
+                        required
+                      >
+                        <option value="">-- Pilih Fasilitas Kamar --</option>
+                        {roomFasilitasList.map((f) => (
+                          <option
+                            key={f.id_fasilitas ?? f.id}
+                            value={f.id_fasilitas ?? f.id}
+                          >
+                            {f.nama_fasilitas || f.nama}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="col-sm-6">
+                      <label className="form-label fw-semibold">
+                        Tipe Kerusakan
+                      </label>
+                      <select
+                        className="pgm-select"
+                        value={formData.tipe_kerusakan}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            tipe_kerusakan: e.target.value,
+                          })
+                        }
+                      >
+                        <option value="TEKNIS">TEKNIS</option>
+                        <option value="NON_TEKNIS">NON_TEKNIS</option>
+                      </select>
+                    </div>
+
+                    <div className="col-12">
+                      <label className="form-label fw-semibold">
+                        Deskripsi Kerusakan
+                      </label>
+                      <textarea
+                        rows={4}
+                        className="pgm-input"
+                        placeholder="Jelaskan kondisi kerusakan fasilitas kamar..."
+                        value={formData.deskripsi_pengaduan}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            deskripsi_pengaduan: e.target.value,
+                          })
+                        }
+                        required
+                      />
+                    </div>
                   </div>
                 </div>
 
-                <div className="mb-3">
-                  <label className="form-label small fw-semibold">
-                    Fasilitas yang Rusak di Kamar Anda
-                  </label>
-                  <select
-                    className="form-select rounded-3"
-                    value={selectedFasilitasKey}
-                    onChange={(e) => setSelectedFasilitasKey(e.target.value)}
-                    required
-                  >
-                    {opsiFasilitasKamar.length === 0 ? (
-                      <option value="">Tidak ada fasilitas terdaftar</option>
-                    ) : (
-                      opsiFasilitasKamar.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.nama_fasilitas}
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </div>
-
-                <div className="mb-3">
-                  <label className="form-label small fw-semibold">
-                    Tipe Kerusakan (ENUM)
-                  </label>
-                  <select
-                    className="form-select rounded-3"
-                    value={tipeKerusakan}
-                    onChange={(e) => setTipeKerusakan(e.target.value)}
-                    required
-                  >
-                    {TIPE_KERUSAKAN_OPTIONS.map((t) => (
-                      <option key={t.value} value={t.value}>
-                        {t.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="mb-4">
-                  <label className="form-label small fw-semibold">
-                    Deskripsi Kerusakan
-                  </label>
-                  <textarea
-                    rows="3"
-                    className="form-control rounded-3"
-                    placeholder="Jelaskan bagian mana yang rusak di kamar Anda..."
-                    value={deskripsi}
-                    onChange={(e) => setDeskripsi(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="d-flex justify-content-end gap-2">
+                <div className="pgm-modal-foot">
                   <button
                     type="button"
-                    className="btn btn-outline-secondary rounded-3"
-                    disabled={submitting}
-                    onClick={() => setIsModalOpen(false)}
+                    className="btn btn-light border rounded-3 px-3"
+                    onClick={() => setShowCreateModal(false)}
                   >
                     Batal
                   </button>
                   <button
                     type="submit"
-                    className="btn btn-primary fw-semibold rounded-3 px-4"
-                    disabled={submitting || opsiFasilitasKamar.length === 0}
+                    className="btn btn-primary rounded-3 px-4 fw-semibold"
+                    disabled={submitting}
                   >
                     {submitting ? "Mengirim..." : "Kirim Pengaduan"}
                   </button>
                 </div>
               </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Modal Detail Pengaduan */}
+      <AnimatePresence>
+        {detailItem && (
+          <motion.div
+            className="pgm-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setDetailItem(null)}
+          >
+            <motion.div
+              className="pgm-modal"
+              initial={{ opacity: 0, scale: 0.95, y: 14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 14 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="pgm-modal-head">
+                <div>
+                  <h6 className="fw-semibold mb-0">
+                    Detail Pengaduan #{detailItem._id}
+                  </h6>
+                  <div className="small opacity-85">
+                    {detailItem._namaFasilitas} • {detailItem._tipe}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn-close btn-close-white"
+                  onClick={() => setDetailItem(null)}
+                />
+              </div>
+
+              <div className="pgm-modal-body small">
+                <div className="row g-3">
+                  <div className="col-sm-6">
+                    <div className="pgm-info-box">
+                      <div className="text-muted">Status</div>
+                      <div className="fw-semibold">{detailItem._status}</div>
+                    </div>
+                  </div>
+                  <div className="col-sm-6">
+                    <div className="pgm-info-box">
+                      <div className="text-muted">Petugas Menangani</div>
+                      <div className="fw-semibold">
+                        {detailItem._namaPetugas}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="col-sm-6">
+                    <div className="pgm-info-box">
+                      <div className="text-muted">Waktu Lapor</div>
+                      <div className="fw-semibold">
+                        {detailItem._waktuLapor
+                          ? String(detailItem._waktuLapor)
+                              .replace("T", " ")
+                              .slice(0, 19)
+                          : "-"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="col-sm-6">
+                    <div className="pgm-info-box">
+                      <div className="text-muted">Waktu Ditugaskan</div>
+                      <div className="fw-semibold">
+                        {detailItem._waktuDitugaskan
+                          ? String(detailItem._waktuDitugaskan)
+                              .replace("T", " ")
+                              .slice(0, 19)
+                          : "Belum ditugaskan"}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="col-12">
+                    <div className="pgm-info-box">
+                      <div className="text-muted">Deskripsi Kerusakan</div>
+                      <div className="fw-medium mt-1">
+                        {detailItem.deskripsi_pengaduan || "-"}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pgm-modal-foot">
+                <button
+                  type="button"
+                  className="btn btn-primary rounded-3 px-4 fw-semibold"
+                  onClick={() => setDetailItem(null)}
+                >
+                  Tutup
+                </button>
+              </div>
             </motion.div>
           </motion.div>
         )}

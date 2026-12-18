@@ -61,7 +61,13 @@ function App() {
           <Route path="/admin/kelola-admin" element={<KelolaAdmin />} />
           <Route path="/DashboardAdmin" element={<AdminHomeRouter />} />
           <Route path="/DashboardSuperAdmin" element={<DashboardSuperAdmin />} />
+
+          
         </Route>
+        <Route path="/" element={<Navigate to="/login" replace />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<RegisterMahasiswa />} />
+        <Route path="/register-mahasiswa" element={<RegisterMahasiswa />} />
       </Routes>
     </BrowserRouter>
   );
